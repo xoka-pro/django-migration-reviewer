@@ -130,7 +130,8 @@ migrev check --base origin/main --python .venv/bin/python --settings config.sett
 Exit codes: `0` nothing that blocks, `1` blocking findings, `2` the tool could not do its job.
 
 **On pull requests:** copy [docs/workflow.yml](docs/workflow.yml) to `.github/workflows/` and adapt
-the `collect` job. Each pull request gets one comment, updated on every push.
+the `collect` job. The example passes the database as `DATABASE_URL`; if your settings read other
+variables, such as `PGHOST`, set those instead. Each pull request gets one comment, updated on every push.
 
 **Explanations by a model** are optional and off by default. They send the migration's code and
 SQL to Anthropic.
