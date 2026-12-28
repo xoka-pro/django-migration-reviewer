@@ -85,6 +85,8 @@ def _patch_operations(recorded: list[dict[str, Any]], unvalidated: set[str], con
     def recording(original: Any, has_old: bool) -> Any:
         def forwards(self: Any, app_label: str, editor: Any, from_state: Any, to_state: Any) -> Any:
             table, column, new = _column_type(to_state, app_label, self.model_name, self.name, conn)
+            if column is None:  # many-to-many: the data lives in a table of its own
+                return original(self, app_label, editor, from_state, to_state)
             change = {"table": table, "column": column, "old_type": None, "new_type": new}
             if has_old:
                 _, _, change["old_type"] = _column_type(

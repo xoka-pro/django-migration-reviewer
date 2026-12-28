@@ -221,3 +221,28 @@ def test_check_and_two_step_review_agree(demo, capsys):
         ("shop.0005", "P002"),
         ("shop.0006", "S001"),
     }
+
+
+def test_fields_without_a_column(repo):
+    """A many-to-many field lives in a table of its own."""
+    ignore = shutil.ignore_patterns("__pycache__", "000[2-9]_*")
+    shutil.copytree(DEMO, repo, dirs_exist_ok=True, ignore=ignore)
+    base = commit(repo)
+    write(
+        repo,
+        "shop/migrations/0002_watchers.py",
+        "from django.db import migrations, models\n\n\n"
+        "class Migration(migrations.Migration):\n"
+        '    dependencies = [("shop", "0001_initial")]\n'
+        "    operations = [\n"
+        '        migrations.AddField("order", "watchers",\n'
+        '            models.ManyToManyField("shop.customer")),\n'
+        '        migrations.AlterField("order", "watchers",\n'
+        '            models.ManyToManyField("shop.customer", blank=True)),\n'
+        "    ]\n",
+    )
+    code, bundle = collect(repo, base)
+    assert code == 0
+    added, altered = bundle["migrations"][0]["operations"]
+    assert added["sql"][0].startswith("CREATE TABLE")
+    assert added["columns"] == altered["columns"] == []
