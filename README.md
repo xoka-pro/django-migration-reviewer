@@ -1,16 +1,28 @@
-# migration-reviewer
+<p align="center">
+  <img src="docs/icon.png" width="160" alt="migration-reviewer icon">
+</p>
 
-Catches Django migrations that would lock or break a production Postgres, and shows the safe way
-to ship them.
+<h1 align="center">migration-reviewer</h1>
 
-[![CI](https://github.com/xoka-pro/django-migration-reviewer/actions/workflows/ci.yml/badge.svg)](https://github.com/xoka-pro/django-migration-reviewer/actions/workflows/ci.yml)
-![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+<p align="center">
+  <b>Catches Django migrations that would lock or break production Postgres.</b><br>
+  One comment on the pull request: what is dangerous, why, and the safe way to ship it.
+</p>
 
-![PR comment on a dangerous migration](docs/pr-comment.png)
+<p align="center">
+  <a href="https://github.com/xoka-pro/django-migration-reviewer/actions/workflows/ci.yml"><img src="https://github.com/xoka-pro/django-migration-reviewer/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.12%20%7C%203.13-336791?logo=python&logoColor=white" alt="Python 3.12 | 3.13">
+  <img src="https://img.shields.io/badge/Django-6.1-092e20?logo=django&logoColor=white" alt="Django 6.1">
+  <img src="https://img.shields.io/badge/Postgres-17-336791?logo=postgresql&logoColor=white" alt="Postgres 17">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-092e20" alt="License: MIT"></a>
+</p>
 
-<sub>A comment from a test pull request. GitHub rendered the text; the frame around it is a local
-page.</sub>
+<p align="center">
+  <img src="docs/pr-comment.png" width="760" alt="PR comment on a dangerous migration"><br>
+  <sub>A comment from a test pull request. GitHub rendered the text; the frame around it is a local page.</sub>
+</p>
+
+---
 
 <!-- BENCH:START -->
 **On 15 migrations kept hidden while the rules were written, migrev caught 10 of 10 dangerous ones, with 1 false alarm.**
@@ -103,7 +115,9 @@ make setup
 make demo
 ```
 
-![make demo in a terminal](docs/demo.gif)
+<p align="center">
+  <img src="docs/demo.gif" width="760" alt="make demo in a terminal">
+</p>
 
 On your own project, with a Postgres that its settings can reach (an empty one is enough, nothing
 is written to it):
