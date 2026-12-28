@@ -34,6 +34,8 @@ packages = ["src/migrev"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Snapshots are compared byte for byte with the real output.
+extend-exclude = ["tests/snapshots"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "S", "ASYNC", "RUF"]
