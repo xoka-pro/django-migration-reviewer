@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt
-      - uses: xoka-pro/django-migration-reviewer@main # pin a commit
+      - uses: xoka-pro/django-migration-reviewer@v0.1.0 # or pin a commit
         with:
           mode: collect
           settings: config.settings
@@ -46,7 +46,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: xoka-pro/django-migration-reviewer@main # pin a commit
+      - uses: xoka-pro/django-migration-reviewer@v0.1.0 # or pin a commit
         with:
           mode: review
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }} # optional
