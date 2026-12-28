@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- D002
+why: The migration fails if any value is longer than 50 characters, and otherwise rewrites the
+  table under ACCESS EXCLUSIVE.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

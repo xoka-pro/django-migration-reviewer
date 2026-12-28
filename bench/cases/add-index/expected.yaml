@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- L001
+why: CREATE INDEX holds a SHARE lock, so every insert, update and delete on the table waits
+  until the index is built.
+source: https://www.postgresql.org/docs/17/sql-createindex.html

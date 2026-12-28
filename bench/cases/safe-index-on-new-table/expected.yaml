@@ -1,0 +1,5 @@
+dangerous: false
+rule_ids: []
+why: The table is created in the same migration, so it is empty and no other session can be
+  using it.
+source: https://www.postgresql.org/docs/17/sql-createindex.html

@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- L004
+why: ADD CONSTRAINT UNIQUE builds its index under an ACCESS EXCLUSIVE lock, blocking reads and
+  writes for the whole build.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

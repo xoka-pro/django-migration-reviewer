@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- S001
+why: RunSQL without reverse_sql raises IrreversibleError on rollback, so the release cannot
+  be migrated back.
+source: https://docs.djangoproject.com/en/6.1/ref/migration-operations/#runsql

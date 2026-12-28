@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- C002
+why: Django drops the default right after adding the column, so inserts from the previous release,
+  which omit it, violate NOT NULL.
+source: https://docs.djangoproject.com/en/6.1/ref/models/fields/#db-default

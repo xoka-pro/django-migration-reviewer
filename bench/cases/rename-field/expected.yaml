@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- C001
+why: The rename is instant, but the previous release still queries the old column name and fails
+  during a rolling deploy.
+source: https://docs.djangoproject.com/en/6.1/ref/migration-operations/#renamefield

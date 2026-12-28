@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- L006
+why: SET NOT NULL scans the whole table for NULLs under an ACCESS EXCLUSIVE lock, and fails
+  if it finds one.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

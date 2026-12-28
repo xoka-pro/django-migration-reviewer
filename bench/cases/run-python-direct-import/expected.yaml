@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- P004
+why: The imported model matches the latest code, not this point in history, so the migration
+  breaks once the model gains a column.
+source: https://docs.djangoproject.com/en/6.1/topics/migrations/#data-migrations

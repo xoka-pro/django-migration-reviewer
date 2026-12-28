@@ -1,0 +1,5 @@
+dangerous: false
+rule_ids: []
+why: Rows are updated in batches of 1000 by primary key outside a single transaction, so each
+  batch holds its row locks only briefly.
+source: https://docs.djangoproject.com/en/6.1/howto/writing-migrations/#non-atomic-migrations

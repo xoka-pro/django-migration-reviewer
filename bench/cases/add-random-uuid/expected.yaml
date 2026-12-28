@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- R002
+why: gen_random_uuid() is volatile, so Postgres must compute a value per row and rewrites the
+  table under ACCESS EXCLUSIVE.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

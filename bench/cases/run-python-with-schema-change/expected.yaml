@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- P003
+why: The table lock taken by ALTER TABLE is held for the whole backfill, because both run in
+  one transaction.
+source: https://docs.djangoproject.com/en/6.1/ref/migration-operations/#runpython

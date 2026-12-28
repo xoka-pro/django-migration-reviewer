@@ -1,0 +1,5 @@
+dangerous: false
+rule_ids: []
+why: The index is built with CONCURRENTLY outside a transaction, so reads and writes continue
+  during the build.
+source: https://www.postgresql.org/docs/17/sql-createindex.html

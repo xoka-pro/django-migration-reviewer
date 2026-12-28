@@ -1,0 +1,5 @@
+dangerous: false
+rule_ids: []
+why: The new column is NULL in every row, so Postgres skips validating the constraint, and db_index=False
+  means no index build.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

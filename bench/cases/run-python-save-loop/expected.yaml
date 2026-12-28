@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- P002
+why: Every row is loaded into memory and saved with its own UPDATE in one transaction, holding
+  row locks until the end.
+source: https://docs.djangoproject.com/en/6.1/ref/models/querysets/#iterator

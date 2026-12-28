@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- R001
+why: integer and bigint have different storage, so the whole table and its indexes are rewritten
+  under ACCESS EXCLUSIVE.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

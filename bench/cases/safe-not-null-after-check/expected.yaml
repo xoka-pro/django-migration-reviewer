@@ -1,0 +1,5 @@
+dangerous: false
+rule_ids: []
+why: The validated CHECK proves the column has no NULLs, so SET NOT NULL skips its scan; validation
+  itself does not block writes.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

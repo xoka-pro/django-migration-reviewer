@@ -1,0 +1,5 @@
+dangerous: false
+rule_ids: []
+why: db_default keeps the default in the database, so old code can still insert, and a constant
+  default does not rewrite the table.
+source: https://docs.djangoproject.com/en/6.1/ref/models/fields/#db-default

@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- L005
+why: ADD CHECK without NOT VALID scans the whole table under an ACCESS EXCLUSIVE lock before
+  it returns.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

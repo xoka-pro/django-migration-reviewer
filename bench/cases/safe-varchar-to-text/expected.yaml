@@ -1,0 +1,5 @@
+dangerous: false
+rule_ids: []
+why: varchar and text are binary coercible, so Postgres changes only the catalog and does not
+  rewrite or scan the table.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

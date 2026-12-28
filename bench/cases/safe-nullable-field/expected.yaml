@@ -1,0 +1,5 @@
+dangerous: false
+rule_ids: []
+why: A nullable column without a default changes only the catalog, and inserts from the previous
+  release keep working.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

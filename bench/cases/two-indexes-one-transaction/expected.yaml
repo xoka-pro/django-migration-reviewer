@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids:
+- L001
+- L007
+why: Both indexes are built in one transaction, so writes stay blocked for the sum of the two
+  builds.
+source: https://www.postgresql.org/docs/17/explicit-locking.html

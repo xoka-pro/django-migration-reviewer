@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids:
+- L002
+why: CREATE INDEX CONCURRENTLY cannot run inside a transaction block and the migration is atomic,
+  so the deploy fails.
+source: https://www.postgresql.org/docs/17/sql-createindex.html
+apply_error: cannot be executed inside a transaction

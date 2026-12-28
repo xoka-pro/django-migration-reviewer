@@ -1,0 +1,4 @@
+dangerous: false
+rule_ids: []
+why: NOT VALID skips the scan of existing rows, so the lock is held only for the catalog change.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

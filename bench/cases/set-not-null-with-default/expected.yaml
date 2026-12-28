@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- L006
+why: Django first rewrites every NULL row in one UPDATE, then SET NOT NULL scans the table under
+  ACCESS EXCLUSIVE in the same transaction.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

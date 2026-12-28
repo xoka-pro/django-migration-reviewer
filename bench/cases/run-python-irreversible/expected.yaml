@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- P001
+why: Without reverse_code Django raises IrreversibleError on rollback, so the release cannot
+  be migrated back.
+source: https://docs.djangoproject.com/en/6.1/ref/migration-operations/#runpython

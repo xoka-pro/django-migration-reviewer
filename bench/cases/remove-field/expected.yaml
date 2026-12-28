@@ -1,0 +1,6 @@
+dangerous: true
+rule_ids:
+- D001
+why: Data is lost, and processes still running the previous release select the column and fail
+  until they are replaced.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

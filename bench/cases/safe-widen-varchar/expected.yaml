@@ -1,0 +1,5 @@
+dangerous: false
+rule_ids: []
+why: Raising a varchar limit changes only the catalog; existing values already satisfy the wider
+  limit.
+source: https://www.postgresql.org/docs/17/sql-altertable.html
