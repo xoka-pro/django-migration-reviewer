@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "Catches Django migrations that would lock or break production Postgres."
 requires-python = ">=3.12"
 license = "MIT"
-dependencies = ["pydantic>=2.14,<3"]
+dependencies = [
+    "pydantic>=2.14,<3",
+    "sqlglot>=30.41,<31",
+]
 
 [project.scripts]
 migrev = "migrev.cli:main"
