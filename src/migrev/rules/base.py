@@ -16,6 +16,7 @@ class Hit:
     impact: str
     fix: str
     lock: str | None = None
+    table: str | None = None  # set when the finding is about exactly one table
 
 
 Check = Callable[[Step], Iterator[Hit]]

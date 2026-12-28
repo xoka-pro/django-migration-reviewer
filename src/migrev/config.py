@@ -3,15 +3,36 @@
 import tomllib
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from migrev.errors import MigrevError
+from migrev.model import Severity
+from migrev.rules.engine import RULE_IDS
 
 
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     settings_module: str | None = None
+    postgres_version: int = Field(default=17, ge=12)
+    fail_on: Severity = Severity.BLOCK
+    disable: frozenset[str] = frozenset()
+    # Warnings about a single one of these tables become blocking.
+    large_tables: frozenset[str] = frozenset()
+
+    @field_validator("disable")
+    @classmethod
+    def _known_rules(cls, value: frozenset[str]) -> frozenset[str]:
+        if unknown := value - set(RULE_IDS):
+            raise ValueError(f"unknown rules: {', '.join(sorted(unknown))}")
+        return value
+
+    @field_validator("fail_on")
+    @classmethod
+    def _can_fail(cls, value: Severity) -> Severity:
+        if value is Severity.INFO:
+            raise ValueError("must be 'block' or 'warn'")
+        return value
 
 
 def load_config(project_dir: Path) -> Config:

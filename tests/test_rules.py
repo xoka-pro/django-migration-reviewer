@@ -2,48 +2,20 @@
 
 import pytest
 
-from migrev.model import Bundle, ColumnChange, Migration, Operation, Severity
+from migrev.model import Severity
 from migrev.rules.engine import RULE_IDS, analyze
+
+from .factories import bundle, column, migration, op
 
 T = 'ALTER TABLE "shop_order" '
 
 
-def op(*sql, kind="RunSQL", source="x", columns=()):
-    return {"sql": list(sql), "kind": kind, "source": source, "columns": list(columns)}
-
-
-def migration(*operations, atomic=True, name="0002_a", is_new=True):
-    return Migration(
-        app="shop",
-        name=name,
-        path=f"shop/migrations/{name}.py",
-        atomic=atomic,
-        is_new=is_new,
-        operations=[
-            Operation(index=i, description="", line=i + 1, **o) for i, o in enumerate(operations)
-        ],
-    )
-
-
 def review(*migrations, **options):
-    bundle = Bundle(
-        schema_version=1,
-        base_sha="a",
-        head_sha="b",
-        django_version="6.1.4",
-        migrations=list(migrations),
-    )
-    return analyze(bundle, **options)
+    return analyze(bundle(*migrations), **options)
 
 
 def ids(*operations, atomic=True):
     return [f.rule_id for f in review(migration(*operations, atomic=atomic))]
-
-
-def column(name, old, new=None, null_checked=False):
-    return ColumnChange(
-        table="shop_order", column=name, old_type=old, new_type=new, null_checked=null_checked
-    )
 
 
 SQL_CASES = [
@@ -380,3 +352,10 @@ def test_every_rule_in_the_spec_is_registered():
         "L001 L002 L003 L004 L005 L006 L007 R001 R002 D001 D002 "
         "C001 C002 P001 P002 P003 P004 S001".split()
     )
+
+
+def test_large_tables_turn_warnings_into_blocks():
+    check = migration(op(T + 'ADD CONSTRAINT "c" CHECK ("a" > 0)'))
+    assert review(check)[0].severity is Severity.WARN
+    assert review(check, large_tables={"shop_order"})[0].severity is Severity.BLOCK
+    assert review(check, large_tables={"other"})[0].severity is Severity.WARN

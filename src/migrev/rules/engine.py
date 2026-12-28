@@ -21,7 +21,10 @@ RULE_IDS = sorted({*REGISTRY, "L007", "P003"})
 
 
 def analyze(
-    bundle: Bundle, disable: Collection[str] = (), postgres_version: int = 17
+    bundle: Bundle,
+    disable: Collection[str] = (),
+    postgres_version: int = 17,
+    large_tables: Collection[str] = (),
 ) -> list[Finding]:
     findings = []
     steps = build_steps(bundle)
@@ -29,6 +32,8 @@ def analyze(
         for step, rule_id, severity, docs, hit in _check_migration(list(group)):
             if rule_id in disable:
                 continue
+            if severity is Severity.WARN and hit.table in large_tables:
+                severity = Severity.BLOCK
             migration, operation = step.migration, step.operation
             findings.append(
                 Finding(

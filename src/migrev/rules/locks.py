@@ -57,6 +57,7 @@ class Migration(migrations.Migration):
 def foreign_key_validated_at_once(step: Step) -> Iterator[Hit]:
     for fact in _constraints(step, Constraint.FOREIGN_KEY):
         yield Hit(
+            table=fact.table,
             title=f"Foreign key on {fact.table} is validated while writes are blocked",
             impact="Postgres checks every existing row, and both tables reject writes meanwhile.",
             lock="SHARE ROW EXCLUSIVE",
@@ -100,6 +101,7 @@ migrations.RunSQL(
 def check_validated_at_once(step: Step) -> Iterator[Hit]:
     for fact in _constraints(step, Constraint.CHECK):
         yield Hit(
+            table=fact.table,
             title=f"CHECK on {fact.table} scans the table under an exclusive lock",
             impact="Reads and writes wait until Postgres has checked every existing row.",
             lock="ACCESS EXCLUSIVE",
