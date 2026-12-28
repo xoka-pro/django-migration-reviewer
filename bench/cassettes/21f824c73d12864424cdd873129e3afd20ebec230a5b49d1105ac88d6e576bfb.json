@@ -1,0 +1,31 @@
+{
+  "advice": {
+    "summary": "Every INSERT, UPDATE and DELETE on shop_order would wait while the index on customer_id is built. Because atomic = True keeps the ADD COLUMN lock (ACCESS EXCLUSIVE) until commit, reads of shop_order would wait for the whole build too.",
+    "steps": [
+      {
+        "name": "Add the customer column without an index",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # keep the real dependencies of shop.0002_change\n\n    operations = [\n        # Give up quickly instead of queueing other queries behind a lock wait.\n        migrations.RunSQL(\n            sql=\"SET LOCAL lock_timeout = '3s'\",\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n        migrations.AddField(\n            \"order\",\n            \"customer\",\n            models.ForeignKey(\n                \"shop.customer\",\n                models.CASCADE,\n                null=True,\n                db_index=False,\n            ),\n        ),\n        # Sets the same timeout when the migration is reversed.\n        migrations.RunSQL(\n            sql=migrations.RunSQL.noop,\n            reverse_sql=\"SET LOCAL lock_timeout = '3s'\",\n        ),\n    ]\n",
+        "when": "Deploy first, replacing the contents of shop.0002_change. First check that it has not been applied in any shared environment, and that no long-running transaction is using shop_order or shop_customer. If it hits the lock timeout, nothing is changed and you can run it again."
+      },
+      {
+        "name": "Build the customer index concurrently",
+        "code": "from django.contrib.postgres.operations import AddIndexConcurrently\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # depend on (\"shop\", \"0002_change\")\n\n    operations = [\n        AddIndexConcurrently(\n            \"order\",\n            models.Index(fields=[\"customer\"], name=\"shop_order_customer_idx\"),\n        ),\n    ]\n",
+        "when": "Deploy after the column migration has been applied, as a new migration such as shop.0003. First check for long-running transactions, which stall the build, and for a statement_timeout that could cancel it. If the build fails, run DROP INDEX CONCURRENTLY IF EXISTS shop_order_customer_idx before retrying, because an invalid index is left behind."
+      },
+      {
+        "name": "Declare the field and index on Order",
+        "code": "from django.db import models\n\n\nclass Order(models.Model):\n    # Keep the existing fields, methods and Meta options; add only what is below.\n    customer = models.ForeignKey(\n        \"shop.Customer\",\n        models.CASCADE,\n        null=True,\n        db_index=False,\n    )\n\n    class Meta:\n        indexes = [\n            models.Index(fields=[\"customer\"], name=\"shop_order_customer_idx\"),\n        ]\n",
+        "when": "Release after both migrations are applied, together with any code that reads or writes order.customer. First check that `makemigrations --check --dry-run` reports no changes. If Order already has indexes, append to the list."
+      }
+    ],
+    "additional_notes": [
+      "on_delete=CASCADE means that deleting a customer through Django also deletes that customer's orders. Confirm this is intended, or consider PROTECT or SET_NULL."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2503,
+    "output_tokens": 2890,
+    "cost_usd": 0.0390889,
+    "latency_s": 21.32
+  }
+}

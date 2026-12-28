@@ -1,0 +1,42 @@
+{
+  "advice": {
+    "summary": "Deploying this as is takes an ACCESS EXCLUSIVE lock on shop_order while PostgreSQL scans the whole table, so every read and write of orders waits until the scan ends. If even one row has a NULL note, the migration fails and the deploy stops.",
+    "steps": [
+      {
+        "name": "Stop the application writing NULL notes",
+        "code": "from django.db import models\n\n\nclass Order(models.Model):\n    # Keep all other fields and options as they are.\n    note = models.CharField(max_length=200, null=True, default=\"\")\n",
+        "when": "Deploy first. Run makemigrations for the matching state change, keep any other options the field already has, and check with sqlmigrate that it emits no SQL. Fix every path that sets note to None, including forms, serializers, bulk operations and raw SQL."
+      },
+      {
+        "name": "Add the NOT NULL check as NOT VALID",
+        "code": "from django.contrib.postgres.operations import AddConstraintNotValid\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration from step 1\n\n    operations = [\n        AddConstraintNotValid(\n            model_name=\"order\",\n            constraint=models.CheckConstraint(\n                condition=models.Q(note__isnull=False), name=\"note_not_null\"\n            ),\n        ),\n    ]\n",
+        "when": "Deploy once no instance running the old code remains. Add the same constraint to Order.Meta.constraints in this deploy. From now on, any update to a row whose note is still NULL fails unless it also sets note, so run step 3 straight away."
+      },
+      {
+        "name": "Fill existing NULL notes in batches",
+        "code": "from django.db import migrations\n\nBATCH_SIZE = 1000\n\n\ndef fill_notes(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"Order\")\n    orders = Order.objects.using(schema_editor.connection.alias)\n    last_pk = None\n    while True:\n        pending = orders.filter(note__isnull=True)\n        if last_pk is not None:\n            pending = pending.filter(pk__gt=last_pk)\n        ids = list(pending.order_by(\"pk\").values_list(\"pk\", flat=True)[:BATCH_SIZE])\n        if not ids:\n            break\n        orders.filter(pk__in=ids, note__isnull=True).update(note=\"\")\n        last_pk = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # set to the migration from step 2\n\n    operations = [\n        migrations.RunPython(fill_notes, migrations.RunPython.noop),\n    ]\n",
+        "when": "Deploy right after step 2. First confirm that an empty string is the correct replacement for a missing note, and count the NULL rows to estimate the run time."
+      },
+      {
+        "name": "Validate the check constraint",
+        "code": "from django.contrib.postgres.operations import ValidateConstraint\nfrom django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration from step 3\n\n    operations = [\n        ValidateConstraint(model_name=\"order\", name=\"note_not_null\"),\n    ]\n",
+        "when": "Deploy after the backfill has finished and no rows with a NULL note remain. Validation scans the table but allows reads and writes to continue."
+      },
+      {
+        "name": "Set NOT NULL and drop the temporary check",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration from step 4\n\n    operations = [\n        migrations.AlterField(\n            model_name=\"order\",\n            name=\"note\",\n            field=models.CharField(max_length=200),\n        ),\n        migrations.RemoveConstraint(model_name=\"order\", name=\"note_not_null\"),\n    ]\n",
+        "when": "Deploy after validation succeeds. In the same deploy, set the model field to models.CharField(max_length=200) and remove the constraint from Order.Meta. PostgreSQL uses the validated check to skip the scan, so the exclusive lock is brief."
+      }
+    ],
+    "additional_notes": [
+      "Steps 2 and 5 still need a brief ACCESS EXCLUSIVE lock. Behind a long-running transaction they can queue and block other queries, so run them with a short lock_timeout and retry if it expires.",
+      "Anything outside this Django code that writes to shop_order, such as scripts, ETL jobs or other services, will get errors after step 2 if it inserts NULL or omits note."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2436,
+    "output_tokens": 3622,
+    "cost_usd": 0.04085279999999999,
+    "latency_s": 25.21
+  }
+}

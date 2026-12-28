@@ -1,0 +1,41 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is blocks all reads and writes on `shop_stockitem` under an ACCESS EXCLUSIVE lock while PostgreSQL scans the table for `NOT NULL` and the `quantity >= 0` CHECK, so every request that touches stock waits. A single NULL or negative `quantity` makes the migration fail and roll back.",
+    "steps": [
+      {
+        "name": "Stop writing NULL or negative quantities",
+        "code": "",
+        "when": "Deploy first, in place of shop.0002_change, and keep the model field nullable for now. Make every writer (forms, serializers, imports, bulk updates, raw SQL, other services) always send a value of 0 or more, including on insert. Then run `SELECT count(*) FILTER (WHERE quantity IS NULL), count(*) FILTER (WHERE quantity < 0) FROM shop_stockitem;`. Correct any negative rows deliberately before step 2, and agree what NULL should become."
+      },
+      {
+        "name": "Add both CHECK constraints as NOT VALID",
+        "code": "from django.contrib.postgres.operations import AddConstraintNotValid\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration that came before shop.0002_change\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '2s';\", migrations.RunSQL.noop),\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                AddConstraintNotValid(\n                    model_name=\"stockitem\",\n                    constraint=models.CheckConstraint(\n                        condition=models.Q(quantity__isnull=False),\n                        name=\"quantity_not_null\",\n                    ),\n                ),\n                AddConstraintNotValid(\n                    model_name=\"stockitem\",\n                    constraint=models.CheckConstraint(\n                        condition=models.Q(quantity__gte=0),\n                        name=\"shop_stockitem_quantity_d2bd31f9_check\",\n                    ),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "After step 1 is live on every instance and no negative rows remain. It does not scan the table. From now on, any insert or update that leaves a row NULL or negative is rejected, including unrelated updates to rows that are still NULL, so run step 3 straight away. If the lock times out, run it again."
+      },
+      {
+        "name": "Backfill NULL quantities in batches",
+        "code": "from django.db import migrations\n\nBATCH_SIZE = 1000\n\n\ndef backfill_quantity(apps, schema_editor):\n    StockItem = apps.get_model(\"shop\", \"StockItem\")\n    nulls = StockItem.objects.using(schema_editor.connection.alias).filter(\n        quantity__isnull=True\n    )\n    last_pk = None\n    while True:\n        batch = nulls if last_pk is None else nulls.filter(pk__gt=last_pk)\n        ids = list(batch.order_by(\"pk\").values_list(\"pk\", flat=True)[:BATCH_SIZE])\n        if not ids:\n            break\n        nulls.filter(pk__in=ids).update(quantity=0)  # confirm that 0 is correct\n        last_pk = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # set to the step 2 migration\n\n    operations = [\n        migrations.RunPython(backfill_quantity, migrations.RunPython.noop),\n    ]\n",
+        "when": "Immediately after step 2. Confirm that 0 is the right replacement for NULL. Reversing does not restore the NULLs, so save the affected ids first if that distinction matters."
+      },
+      {
+        "name": "Validate both constraints",
+        "code": "from django.contrib.postgres.operations import ValidateConstraint\nfrom django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # set to the step 3 migration\n\n    operations = [\n        ValidateConstraint(model_name=\"stockitem\", name=\"quantity_not_null\"),\n        ValidateConstraint(\n            model_name=\"stockitem\",\n            name=\"shop_stockitem_quantity_d2bd31f9_check\",\n        ),\n    ]\n",
+        "when": "After the backfill has finished and the count query from step 1 returns zero for both. Validation scans the table but allows reads and writes to continue."
+      },
+      {
+        "name": "Set NOT NULL and update the model state",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the step 4 migration\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '2s';\", migrations.RunSQL.noop),\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                migrations.RunSQL(\n                    sql='ALTER TABLE \"shop_stockitem\" ALTER COLUMN \"quantity\" SET NOT NULL;',\n                    reverse_sql='ALTER TABLE \"shop_stockitem\" ALTER COLUMN \"quantity\" DROP NOT NULL;',\n                ),\n                migrations.RunSQL(\n                    sql='ALTER TABLE \"shop_stockitem\" DROP CONSTRAINT \"quantity_not_null\";',\n                    reverse_sql=(\n                        'ALTER TABLE \"shop_stockitem\" ADD CONSTRAINT \"quantity_not_null\" '\n                        'CHECK (\"quantity\" IS NOT NULL) NOT VALID;'\n                    ),\n                ),\n            ],\n            state_operations=[\n                migrations.AlterField(\n                    model_name=\"stockitem\",\n                    name=\"quantity\",\n                    field=models.PositiveIntegerField(),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "After step 4 has succeeded. Ship it with the model change to `quantity = models.PositiveIntegerField()`. The validated CHECK lets PostgreSQL 17 set NOT NULL without scanning, and the `>= 0` constraint from step 2 stays as the field's check, so it is not added again."
+      }
+    ],
+    "additional_notes": [
+      "The brief ACCESS EXCLUSIVE locks in steps 2 and 5 can still queue behind a long transaction and stall other queries. The 2s `lock_timeout` limits this when migrating forwards, so set one yourself before reversing."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2742,
+    "output_tokens": 5004,
+    "cost_usd": 0.055925199999999994,
+    "latency_s": 34.8
+  }
+}

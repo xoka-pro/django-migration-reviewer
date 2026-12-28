@@ -1,0 +1,22 @@
+{
+  "advice": {
+    "summary": "The WELCOME10 coupon step on the `shop` coupon table takes no notable lock, but it imports the current `Coupon` class, so `migrate` will fail on fresh databases, CI or lagging environments once the model gains a column, blocking the deploy. Rolling the release back past `shop.0002_change` also stops with `IrreversibleError`.",
+    "steps": [
+      {
+        "name": "Create the welcome coupon with the historical model and a no-op reverse",
+        "code": "from django.db import migrations\n\n\ndef create_welcome_coupon(apps, schema_editor):\n    Coupon = apps.get_model(\"shop\", \"Coupon\")\n    db_alias = schema_editor.connection.alias\n\n    Coupon.objects.using(db_alias).get_or_create(\n        code=\"WELCOME10\", defaults={\"percent_off\": 10}\n    )\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # keep the real dependencies of shop.0002_change\n\n    operations = [\n        migrations.RunPython(create_welcome_coupon, migrations.RunPython.noop),\n    ]\n",
+        "when": "Replace shop.0002_change with this before it is deployed. Check that the migration it depends on already creates Coupon with the code and percent_off fields. The reverse deliberately keeps the coupon, because it may have existed before or already been used."
+      }
+    ],
+    "additional_notes": [
+      "Historical models do not run custom `save()` methods, and signal receivers connected to the real `Coupon` class do not fire. If either sets fields or triggers side effects for a new coupon, reproduce that in the function.",
+      "`get_or_create` is only safe against concurrent creation if `code` has a unique constraint. Without one, duplicate WELCOME10 rows are possible."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2366,
+    "output_tokens": 686,
+    "cost_usd": 0.0112035,
+    "latency_s": 5.9
+  }
+}

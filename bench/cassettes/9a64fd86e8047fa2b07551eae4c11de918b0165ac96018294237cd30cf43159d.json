@@ -1,0 +1,32 @@
+{
+  "advice": {
+    "summary": "Deploying this drops `shop_order.note` and its data for good, and every process still running the previous release fails on any query on `shop_order` that names the column. The `ACCESS EXCLUSIVE` lock also makes all reads and writes of `shop_order` wait while the drop is queued and runs.",
+    "steps": [
+      {
+        "name": "Make note nullable in the database",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the app's latest applied migration (before 0002_change)\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s';\",\n                'ALTER TABLE \"shop_order\" ALTER COLUMN \"note\" DROP NOT NULL;',\n            ],\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n    ]\n",
+        "when": "Deploy first, replacing 0002_change. It is needed if `note` is NOT NULL without a database default, because new code would otherwise fail on insert; if it is already nullable or has a database default, skip it. If it hits the lock timeout, run it again."
+      },
+      {
+        "name": "Remove note from the code and Django state",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the previous step's migration\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            state_operations=[\n                migrations.RemoveField(\"order\", \"note\"),\n            ],\n        ),\n    ]\n",
+        "when": "Release 1, after the previous step. In the same release, delete the `note` field from the `Order` model and every reference to it (queries, forms, serializers, admin, raw SQL)."
+      },
+      {
+        "name": "Drop the note column",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the state-only removal migration\n\n    operations = [\n        # migrev: ignore[D001] reason=unused since release 1\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s';\",\n                'ALTER TABLE \"shop_order\" DROP COLUMN \"note\";',\n            ],\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n    ]\n",
+        "when": "Release 2, only once no process (web, workers, cron) runs code from before release 1. First check that nothing else reads the column and back up its data if it may be needed, because the drop cannot be undone."
+      }
+    ],
+    "additional_notes": [
+      "Database views, triggers, reports or replication consumers outside Django may still use `note`; check them before dropping the column.",
+      "Reversing the last migration does not bring the column back: the noop reverse only lets Django unapply it."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2321,
+    "output_tokens": 1056,
+    "cost_usd": 0.0148874,
+    "latency_s": 7.78
+  }
+}

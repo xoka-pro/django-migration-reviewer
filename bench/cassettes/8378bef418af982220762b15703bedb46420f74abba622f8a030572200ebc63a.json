@@ -1,0 +1,68 @@
+{
+  "advice": {
+    "summary": "Deploying this as is renames `shop_orderline.price` to `unit_price`, so processes still on the previous release fail on every query that uses the old column. The type change then rewrites the table and its indexes under an ACCESS EXCLUSIVE lock, held with the rename until commit, so all reads and writes of `shop_orderline` wait.",
+    "steps": [
+      {
+        "name": "Add the nullable unit_price column",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration before the original 0002_change\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '2s'\", migrations.RunSQL.noop),\n        migrations.AddField(\n            model_name=\"orderline\",\n            name=\"price_new\",\n            field=models.DecimalField(\n                db_column=\"unit_price\", decimal_places=4, max_digits=12, null=True\n            ),\n        ),\n    ]\n",
+        "when": "First, replacing the original 0002_change. Run it before the code in the next step. If it hits the lock timeout, run it again."
+      },
+      {
+        "name": "Write to both price columns",
+        "code": "from django.db import models\n\n\nclass OrderLine(models.Model):\n    # Keep the other fields and Meta as they are.\n    price = models.DecimalField(max_digits=8, decimal_places=2)\n    price_new = models.DecimalField(\n        db_column=\"unit_price\", max_digits=12, decimal_places=4, null=True\n    )\n\n    def save(self, **kwargs):\n        self.price_new = self.price\n        update_fields = kwargs.get(\"update_fields\")\n        if update_fields is not None and \"price\" in update_fields:\n            kwargs[\"update_fields\"] = {*update_fields, \"price_new\"}\n        super().save(**kwargs)\n",
+        "when": "Release 1, after the column exists. First find every write that skips save() (QuerySet.update, bulk_create, bulk_update, raw SQL) and make it set both columns. Reads still use price."
+      },
+      {
+        "name": "Backfill unit_price in batches",
+        "code": "from django.db import migrations\nfrom django.db.models import F, Q\n\n\ndef backfill(apps, schema_editor):\n    OrderLine = apps.get_model(\"shop\", \"OrderLine\")\n    rows = OrderLine.objects.using(schema_editor.connection.alias)\n    last_pk = None\n    while True:\n        remaining = rows.order_by(\"pk\")\n        if last_pk is not None:\n            remaining = remaining.filter(pk__gt=last_pk)\n        ids = list(remaining.values_list(\"pk\", flat=True)[:5000])\n        if not ids:\n            break\n        rows.filter(pk__in=ids).filter(\n            Q(price_new__isnull=True) | ~Q(price_new=F(\"price\"))\n        ).update(price_new=F(\"price\"))\n        last_pk = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # the migration that added price_new\n\n    operations = [migrations.RunPython(backfill, migrations.RunPython.noop)]\n",
+        "when": "Only after every web and worker process runs release 1. It also repairs rows that older processes changed during that rollout."
+      },
+      {
+        "name": "Add a NOT VALID not-null check",
+        "code": "from django.contrib.postgres.operations import AddConstraintNotValid\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the backfill migration\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '2s'\", migrations.RunSQL.noop),\n        AddConstraintNotValid(\n            model_name=\"orderline\",\n            constraint=models.CheckConstraint(\n                condition=models.Q(price_new__isnull=False),\n                name=\"orderline_unit_price_not_null\",\n            ),\n        ),\n    ]\n",
+        "when": "After the backfill. Check that no row has a null unit_price. The constraint applies to new writes immediately, so every writer must already set unit_price."
+      },
+      {
+        "name": "Validate the not-null check",
+        "code": "from django.contrib.postgres.operations import ValidateConstraint\nfrom django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the NOT VALID constraint migration\n\n    operations = [\n        ValidateConstraint(model_name=\"orderline\", name=\"orderline_unit_price_not_null\"),\n    ]\n",
+        "when": "As its own migration after the previous one has committed. It scans the table without blocking reads or writes."
+      },
+      {
+        "name": "Set unit_price NOT NULL",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the validation migration\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '2s'\", migrations.RunSQL.noop),\n        migrations.AlterField(\n            model_name=\"orderline\",\n            name=\"price_new\",\n            field=models.DecimalField(\n                db_column=\"unit_price\", decimal_places=4, max_digits=12\n            ),\n        ),\n        migrations.RemoveConstraint(\n            model_name=\"orderline\", name=\"orderline_unit_price_not_null\"\n        ),\n    ]\n",
+        "when": "After validation succeeds; PostgreSQL then uses the valid check and skips the table scan. Remove null=True from price_new in the model in the same change."
+      },
+      {
+        "name": "Read from price_new",
+        "code": "",
+        "when": "Release 2, after unit_price is NOT NULL. Switch reads, filters, ordering and reports from price to price_new, but keep assigning price so save() and bulk writes still fill both columns."
+      },
+      {
+        "name": "Make the old price column nullable",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the unit_price NOT NULL migration\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '2s'\", migrations.RunSQL.noop),\n        migrations.AlterField(\n            model_name=\"orderline\",\n            name=\"price\",\n            field=models.DecimalField(decimal_places=2, max_digits=8, null=True),\n        ),\n    ]\n",
+        "when": "After release 2 is fully rolled out and before release 3, so that inserts which omit price will succeed. Add null=True to price in the model in the same change."
+      },
+      {
+        "name": "Stop using the old column in Django",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the migration that made price nullable\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            state_operations=[\n                migrations.RemoveField(model_name=\"orderline\", name=\"price\"),\n                migrations.RenameField(\n                    model_name=\"orderline\", old_name=\"price_new\", new_name=\"price\"\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "Release 3. In the same release, delete the old price field and the save() override, and declare price = models.DecimalField(db_column=\"unit_price\", max_digits=12, decimal_places=4). Rename price_new references back to price and remove the dual writes."
+      },
+      {
+        "name": "Drop the old price column",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the state-only migration\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '2s'\", migrations.RunSQL.noop),\n        migrations.RunSQL(\n            sql='ALTER TABLE \"shop_orderline\" DROP COLUMN \"price\"',\n            reverse_sql='ALTER TABLE \"shop_orderline\" ADD COLUMN \"price\" numeric(8, 2) NULL',\n        ),\n    ]\n",
+        "when": "Release 4, once no release 2 process is running and you no longer need to roll back to it. Reversing restores an empty column, not its data, so check backups and other consumers of price first."
+      }
+    ],
+    "additional_notes": [
+      "Indexes, constraints, views, triggers or external reports that use `price` do not move to `unit_price`. Recreate them before switching reads, building any index concurrently.",
+      "Until release 3, don't store values with more than two decimals or above 999999.99. The old `numeric(8, 2)` column would round the former and reject the latter.",
+      "The code assumes `price` is currently NOT NULL, as the target field suggests. Confirm this before the backfill."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2569,
+    "output_tokens": 6324,
+    "cost_usd": 0.06854779999999999,
+    "latency_s": 39.93
+  }
+}

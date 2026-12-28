@@ -25,7 +25,7 @@
         "precision": 1.0,
         "recall": 1.0,
         "f1": 1.0,
-        "median_seconds": 0.59
+        "median_seconds": 0.58
       },
       "django-migration-linter": {
         "tp": 15,
@@ -35,7 +35,7 @@
         "precision": 0.833,
         "recall": 0.75,
         "f1": 0.789,
-        "median_seconds": 0.43
+        "median_seconds": 0.42
       },
       "squawk (all rules)": {
         "tp": 17,
@@ -61,14 +61,14 @@
     "migrev_crashes": 0,
     "migrev_exact_rule_ids": 30,
     "advice": {
-      "ran": 0,
+      "ran": 20,
       "failed": 0,
       "rejected": 0,
       "no_migration": 0,
-      "no_answer": 20,
-      "share_that_ran": null,
-      "mean_cost_usd": null,
-      "median_latency_s": null
+      "no_answer": 0,
+      "share_that_ran": 1.0,
+      "mean_cost_usd": 0.0292,
+      "median_latency_s": 12.1
     }
   },
   "open_cases": {
@@ -88,7 +88,7 @@
           "constraint-missing-not-valid"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "add-foreign-key-field": {
@@ -112,7 +112,7 @@
           "require-concurrent-index-creation"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "add-index": {
@@ -133,7 +133,7 @@
           "require-concurrent-index-creation"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "add-random-uuid": {
@@ -152,7 +152,7 @@
           "adding-field-with-default"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "add-required-field": {
@@ -174,7 +174,7 @@
           "ban-drop-default"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "concurrent-index-in-transaction": {
@@ -193,7 +193,7 @@
           "SQLMIGRATE_ERROR"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "enable-foreign-key": {
@@ -214,7 +214,7 @@
           "constraint-missing-not-valid"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "integer-to-bigint": {
@@ -235,7 +235,7 @@
           "changing-column-type"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "remove-field": {
@@ -256,7 +256,7 @@
           "ban-drop-column"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "rename-field": {
@@ -277,7 +277,7 @@
           "renaming-column"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "run-python-direct-import": {
@@ -292,7 +292,7 @@
         "squawk (all rules)": [],
         "squawk (safety rules)": []
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "run-python-irreversible": {
@@ -307,7 +307,7 @@
         "squawk (all rules)": [],
         "squawk (safety rules)": []
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "run-python-save-loop": {
@@ -320,7 +320,7 @@
         "squawk (all rules)": [],
         "squawk (safety rules)": []
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "run-python-with-schema-change": {
@@ -336,7 +336,7 @@
         ],
         "squawk (safety rules)": []
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "run-sql-irreversible": {
@@ -354,7 +354,7 @@
         ],
         "squawk (safety rules)": []
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "safe-batched-backfill": {
@@ -511,7 +511,7 @@
           "adding-not-nullable-field"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "set-not-null-with-default": {
@@ -534,7 +534,7 @@
           "ban-drop-default"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "shrink-varchar": {
@@ -556,7 +556,7 @@
           "changing-column-type"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "two-indexes-one-transaction": {
@@ -578,7 +578,7 @@
           "require-concurrent-index-creation"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     },
     "unique-field": {
@@ -599,7 +599,7 @@
           "disallowed-unique-constraint"
         ]
       },
-      "advice": "no_answer",
+      "advice": "ran",
       "advice_problem": ""
     }
   },
@@ -615,7 +615,7 @@
         "precision": 1.0,
         "recall": 1.0,
         "f1": 1.0,
-        "median_seconds": 0.59
+        "median_seconds": 0.58
       },
       "django-migration-linter": {
         "tp": 8,
@@ -625,7 +625,7 @@
         "precision": 0.8,
         "recall": 0.8,
         "f1": 0.8,
-        "median_seconds": 0.43
+        "median_seconds": 0.42
       },
       "squawk (all rules)": {
         "tp": 9,
@@ -651,14 +651,14 @@
     "migrev_crashes": 0,
     "migrev_exact_rule_ids": 13,
     "advice": {
-      "ran": 0,
+      "ran": 10,
       "failed": 0,
       "rejected": 0,
       "no_migration": 0,
-      "no_answer": 10,
-      "share_that_ran": null,
-      "mean_cost_usd": null,
-      "median_latency_s": null
+      "no_answer": 0,
+      "share_that_ran": 1.0,
+      "mean_cost_usd": 0.0425,
+      "median_latency_s": 21.3
     }
   }
 }

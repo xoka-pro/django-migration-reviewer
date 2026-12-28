@@ -1,0 +1,19 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is only sets a comment on `shop_order`, so the finding reports no lock and nobody is expected to wait. Rolling the release back would stop at this migration with `IrreversibleError`.",
+    "steps": [
+      {
+        "name": "Add reverse SQL to the table comment migration",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # keep the real dependencies of shop.0002_change\n\n    operations = [\n        migrations.RunSQL(\n            sql=\"COMMENT ON TABLE shop_order IS 'Customer orders'\",\n            reverse_sql=\"COMMENT ON TABLE shop_order IS NULL\",\n        ),\n    ]\n",
+        "when": "Replace shop.0002_change with this before it is deployed. First check for an existing comment with SELECT obj_description('shop_order'::regclass, 'pg_class'); if there is one, put that text in reverse_sql instead of NULL."
+      }
+    ],
+    "additional_notes": []
+  },
+  "usage": {
+    "input_tokens": 2226,
+    "output_tokens": 431,
+    "cost_usd": 0.0082037,
+    "latency_s": 4.1
+  }
+}

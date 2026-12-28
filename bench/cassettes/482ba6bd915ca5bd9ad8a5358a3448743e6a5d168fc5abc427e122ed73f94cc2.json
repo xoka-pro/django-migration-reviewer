@@ -1,0 +1,26 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is takes an ACCESS EXCLUSIVE lock on `shop_order` while PostgreSQL checks every existing row. All reads and writes on the table wait until the scan finishes, and if any row has a negative `number`, the migration fails.",
+    "steps": [
+      {
+        "name": "Add the check constraint as NOT VALID",
+        "code": "from django.contrib.postgres.operations import AddConstraintNotValid\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # Set to the real dependencies of shop.0002_change.\n\n    operations = [\n        AddConstraintNotValid(\n            \"order\",\n            models.CheckConstraint(\n                condition=models.Q(number__gte=0), name=\"order_number_gte_0\"\n            ),\n        ),\n    ]\n",
+        "when": "Deploy first, in place of the original migration. Before deploying, run `SELECT count(*) FROM shop_order WHERE number < 0;` and confirm that no code still writes negative values. New inserts and updates are checked as soon as this commits, including updates to other columns of an existing bad row. If bad rows exist, fix them before this step."
+      },
+      {
+        "name": "Validate the check constraint",
+        "code": "from django.contrib.postgres.operations import ValidateConstraint\nfrom django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # Set to the migration from the previous step.\n\n    operations = [\n        ValidateConstraint(\"order\", \"order_number_gte_0\"),\n    ]\n",
+        "when": "Deploy on its own after the first migration has committed. First check that the count of negative rows is still zero. The scan runs under SHARE UPDATE EXCLUSIVE, so reads and writes continue."
+      }
+    ],
+    "additional_notes": [
+      "Adding the constraint as NOT VALID still needs a brief ACCESS EXCLUSIVE lock. If it queues behind a long transaction, later queries on `shop_order` queue behind it, so run it with a short `lock_timeout` and retry if it times out."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2363,
+    "output_tokens": 1183,
+    "cost_usd": 0.0216016,
+    "latency_s": 9.03
+  }
+}

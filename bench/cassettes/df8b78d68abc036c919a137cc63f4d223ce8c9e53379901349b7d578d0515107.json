@@ -1,0 +1,22 @@
+{
+  "advice": {
+    "summary": "`shop.0002_change` takes no lock, but it queries `Customer` using the current code rather than the schema at this point in history. Once the model gains a column, `migrate` fails on any database that still has to run this migration (a fresh environment, CI or a lagging deploy), which blocks everyone deploying or setting up there.",
+    "steps": [
+      {
+        "name": "Use the historical Customer model in 0002_change",
+        "code": "from django.db import migrations\n\n\ndef create_customer(apps, schema_editor):\n    Customer = apps.get_model(\"shop\", \"Customer\")\n    db_alias = schema_editor.connection.alias\n    Customer.objects.using(db_alias).get_or_create(email=\"system@example.com\")\n\n\nclass Migration(migrations.Migration):\n    # Keep the real dependencies of shop.0002_change here; they were not visible.\n    dependencies = []\n\n    operations = [\n        migrations.RunPython(create_customer, migrations.RunPython.noop),\n    ]\n",
+        "when": "Edit shop.0002_change before it is deployed, and remove the `from shop.models import Customer` import. Check that its dependencies include the migration that creates Customer with the email field. Then run `migrate` against an empty database. Databases that have already applied 0002_change will not run it again."
+      }
+    ],
+    "additional_notes": [
+      "Historical models do not have custom `save()` overrides or custom model methods, and signal receivers connected to the real `Customer` class do not fire for them. If the system customer relies on any of these, set the values explicitly through `defaults=`.",
+      "If `email` has no unique constraint, `get_or_create` raises `MultipleObjectsReturned` when several rows already have this address. Check production for duplicates before deploying."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2252,
+    "output_tokens": 1016,
+    "cost_usd": 0.014136899999999999,
+    "latency_s": 8.83
+  }
+}

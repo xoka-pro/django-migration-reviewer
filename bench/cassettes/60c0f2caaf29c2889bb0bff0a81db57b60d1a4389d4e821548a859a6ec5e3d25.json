@@ -1,0 +1,23 @@
+{
+  "advice": {
+    "summary": "Deploying `shop.0002_change` as it is loads every `shop.Order` row into memory and saves them one by one in a single transaction, so any request or job that updates an already-processed order waits until the whole migration commits. On a large table it can also exhaust memory or run past the deploy timeout, which rolls back all the work.",
+    "steps": [
+      {
+        "name": "Backfill Order.note in committed batches",
+        "code": "from django.db import migrations\nfrom django.db.models.functions import Lower\n\nBATCH_SIZE = 1000\n\n\ndef fill_note(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"Order\")\n    orders = Order.objects.using(schema_editor.connection.alias)\n    last = None\n    while True:\n        pending = orders.order_by(\"pk\")\n        if last is not None:\n            pending = pending.filter(pk__gt=last)\n        ids = list(pending.values_list(\"pk\", flat=True)[:BATCH_SIZE])\n        if not ids:\n            break\n        # Commits on its own because the migration is not atomic.\n        orders.filter(pk__in=ids).update(note=Lower(\"reference\"))\n        last = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    # Replace with the real dependencies of shop.0002_change.\n    dependencies = []\n\n    operations = [\n        migrations.RunPython(fill_note, migrations.RunPython.noop),\n    ]\n",
+        "when": "Use this in place of `shop.0002_change`, provided it has not been applied in production. First check that the `note` column already exists and that `reference` has no NULLs: the original would crash on a NULL, while this version writes NULL or fails on a NOT NULL `note`. If it stops partway, finished batches stay committed and rerunning it starts again from the first row, recomputing each `note`."
+      }
+    ],
+    "additional_notes": [
+      "This is a one-off backfill. Orders created or given a new `reference` during or after the run may not get a matching `note` unless the application code sets it on write; if it should, deploy that change before the backfill.",
+      "`update()` does not call `save()`, so `auto_now` fields are not refreshed and save signals are not sent. Check that nothing, such as a sync job or search indexer, relies on either.",
+      "Both versions overwrite any existing `note`. If some orders already have notes worth keeping, restrict the update to empty ones."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2419,
+    "output_tokens": 1450,
+    "cost_usd": 0.019059200000000002,
+    "latency_s": 11.59
+  }
+}

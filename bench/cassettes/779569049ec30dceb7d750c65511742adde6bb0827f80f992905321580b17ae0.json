@@ -1,0 +1,36 @@
+{
+  "advice": {
+    "summary": "Every INSERT into `shop_shipment` from processes still running the previous release would fail, because `carrier_note` is NOT NULL with no database default. Adding the warehouse foreign key would also block writes to both `shop_shipment` and `shop_warehouse` while every existing shipment is checked.",
+    "steps": [
+      {
+        "name": "Add carrier_note with a database default",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration that preceded shop.0002_change\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '2s'\", reverse_sql=migrations.RunSQL.noop),\n        migrations.AddField(\n            model_name=\"shipment\",\n            name=\"carrier_note\",\n            field=models.CharField(blank=True, default=\"\", db_default=\"\", max_length=200),\n        ),\n    ]\n",
+        "when": "Deploy first, replacing shop.0002_change, and run it before the new code serves traffic. In the same commit, declare the model field with both default=\"\" and db_default=\"\". If the lock timeout is hit, run the migration again."
+      },
+      {
+        "name": "Add the warehouse foreign key as NOT VALID",
+        "code": "from django.db import migrations, models\nfrom django.db.models import deletion\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the carrier_note migration from step 1\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                migrations.RunSQL(\n                    sql=[\n                        \"SET LOCAL lock_timeout = '2s'\",\n                        'ALTER TABLE \"shop_shipment\" ADD CONSTRAINT \"shop_shipment_warehouse_id_ace269f5_fk_shop_warehouse_id\" FOREIGN KEY (\"warehouse_id\") REFERENCES \"shop_warehouse\" (\"id\") DEFERRABLE INITIALLY DEFERRED NOT VALID',\n                    ],\n                    reverse_sql=[\n                        \"SET LOCAL lock_timeout = '2s'\",\n                        'ALTER TABLE \"shop_shipment\" DROP CONSTRAINT \"shop_shipment_warehouse_id_ace269f5_fk_shop_warehouse_id\"',\n                    ],\n                ),\n            ],\n            state_operations=[\n                migrations.AlterField(\n                    model_name=\"shipment\",\n                    name=\"warehouse\",\n                    field=models.ForeignKey(on_delete=deletion.PROTECT, to=\"shop.warehouse\"),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "Deploy after step 1, with the model change to `warehouse`. First check that no running code writes a warehouse_id that has no matching warehouse, because those writes will fail at commit from now on. The lock still blocks writes to both tables, but only briefly; if the timeout is hit, run it again."
+      },
+      {
+        "name": "Find and fix orphaned shipments",
+        "code": "",
+        "when": "After step 2, so no new orphans can appear. Run: SELECT s.id, s.warehouse_id FROM shop_shipment s LEFT JOIN shop_warehouse w ON w.id = s.warehouse_id WHERE s.warehouse_id IS NOT NULL AND w.id IS NULL; It must return no rows before step 4. If it returns rows, decide with the data owner how to repair them, and ship any repair as its own data migration."
+      },
+      {
+        "name": "Validate the warehouse foreign key",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the NOT VALID migration from step 2 (or the data repair, if any)\n\n    operations = [\n        migrations.RunSQL(\n            'ALTER TABLE \"shop_shipment\" VALIDATE CONSTRAINT \"shop_shipment_warehouse_id_ace269f5_fk_shop_warehouse_id\"',\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n    ]\n",
+        "when": "Deploy on its own once the orphan query returns no rows. It scans the table without blocking reads or writes, but check that your migration runner's statement_timeout allows for the scan."
+      }
+    ],
+    "additional_notes": [
+      "The SQL for operation 1 creates no index, so confirm that `shop_shipment.warehouse_id` is already indexed. Without one, deleting a warehouse has to scan the shipments table; if it is missing, build it concurrently in a separate non-atomic migration."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2931,
+    "output_tokens": 3181,
+    "cost_usd": 0.03846599999999999,
+    "latency_s": 22.21
+  }
+}

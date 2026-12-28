@@ -1,0 +1,42 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is takes an ACCESS EXCLUSIVE lock on `shop_order`, so every read and write of orders waits while PostgreSQL scans the whole table for SET NOT NULL, and a single NULL makes it fail. The backfill runs in the same transaction, so the rows it updates also stay locked until the migration commits.",
+    "steps": [
+      {
+        "name": "Stop the application writing NULL to note",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration before 0002_change in the shop app\n\n    operations = [\n        # State only: no SQL runs and the column stays nullable for now.\n        migrations.SeparateDatabaseAndState(\n            state_operations=[\n                migrations.AlterField(\n                    \"order\", \"note\", models.CharField(default=\"\", max_length=200)\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "Deploy first, replacing 0002_change, and change `Order.note` in the model to `models.CharField(default=\"\", max_length=200)` in the same release. Before deploying, find code that assigns `note=None`, raw SQL or other services that insert without `note`, and code that relies on `note__isnull`, and fix them."
+      },
+      {
+        "name": "Add the CHECK constraint as NOT VALID",
+        "code": "from django.contrib.postgres.operations import AddConstraintNotValid\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration from step 1\n\n    operations = [\n        AddConstraintNotValid(\n            \"order\",\n            models.CheckConstraint(\n                condition=models.Q(note__isnull=False), name=\"note_not_null\"\n            ),\n        ),\n    ]\n",
+        "when": "Deploy once no instance running the old code is left. Add the same constraint to `Order.Meta.constraints`. Until step 3 finishes, any update to a row whose `note` is still NULL fails, even if it changes another column, so run step 3 immediately afterwards."
+      },
+      {
+        "name": "Backfill NULL notes in batches",
+        "code": "from django.db import migrations\n\nBATCH_SIZE = 1000\n\n\ndef fill_notes(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"Order\")\n    orders = Order._base_manager.using(schema_editor.connection.alias)\n    last_pk = None\n    while True:\n        pending = orders.filter(note__isnull=True).order_by(\"pk\")\n        if last_pk is not None:\n            pending = pending.filter(pk__gt=last_pk)\n        ids = list(pending.values_list(\"pk\", flat=True)[:BATCH_SIZE])\n        if not ids:\n            break\n        orders.filter(pk__in=ids, note__isnull=True).update(note=\"\")\n        last_pk = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False  # each batch commits on its own\n    dependencies = []  # set to the migration from step 2\n\n    operations = [\n        migrations.RunPython(fill_notes, migrations.RunPython.noop, elidable=True),\n    ]\n",
+        "when": "Right after step 2. It is safe to run again if interrupted."
+      },
+      {
+        "name": "Validate the constraint",
+        "code": "from django.contrib.postgres.operations import ValidateConstraint\nfrom django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration from step 3\n\n    operations = [\n        ValidateConstraint(\"order\", \"note_not_null\"),\n    ]\n",
+        "when": "After the backfill has finished. It scans the table but allows reads and writes while it does."
+      },
+      {
+        "name": "Set NOT NULL and drop the temporary constraint",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration from step 4\n\n    operations = [\n        # AlterField would emit no SQL here: step 1 already marked the field NOT NULL in state.\n        migrations.RunSQL(\n            sql='ALTER TABLE \"shop_order\" ALTER COLUMN \"note\" SET NOT NULL',\n            reverse_sql='ALTER TABLE \"shop_order\" ALTER COLUMN \"note\" DROP NOT NULL',\n        ),\n        migrations.RemoveConstraint(\"order\", \"note_not_null\"),\n        # Removes the default from state, matching the original end state.\n        migrations.AlterField(\"order\", \"note\", models.CharField(max_length=200)),\n    ]\n",
+        "when": "After step 4 has succeeded, so PostgreSQL can use the validated CHECK and skip the scan. In the same release, remove the constraint from `Order.Meta.constraints` and remove `default=\"\"` from the field."
+      }
+    ],
+    "additional_notes": [
+      "Steps 2 and 5 still need a brief ACCESS EXCLUSIVE lock, which can queue behind a long transaction and block other queries. Run them with a short `lock_timeout` and retry if it expires.",
+      "The backfill permanently merges NULL and empty string. If the difference matters, record the affected primary keys before step 3."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2579,
+    "output_tokens": 4976,
+    "cost_usd": 0.0552083,
+    "latency_s": 34.94
+  }
+}

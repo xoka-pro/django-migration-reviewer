@@ -1,0 +1,53 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is would lock `shop_order` with ACCESS EXCLUSIVE while PostgreSQL rewrites the table and its indexes. Every request and job that reads or writes orders would wait until the rewrite finishes, and requests queued behind it could time out.",
+    "steps": [
+      {
+        "name": "Add number_new and keep it in sync with a trigger",
+        "code": "from django.db import migrations\n\n\nCREATE_FUNCTION = \"\"\"\nCREATE FUNCTION shop_order_sync_number() RETURNS trigger AS $$\nBEGIN\n    IF TG_OP = 'INSERT' THEN\n        IF NEW.number_new IS NULL THEN\n            NEW.number_new := NEW.number;\n        ELSE\n            NEW.number := NEW.number_new;\n        END IF;\n    ELSIF NEW.number_new IS DISTINCT FROM OLD.number_new THEN\n        NEW.number := NEW.number_new;\n    ELSIF NEW.number IS DISTINCT FROM OLD.number THEN\n        NEW.number_new := NEW.number;\n    END IF;\n    RETURN NEW;\nEND;\n$$ LANGUAGE plpgsql\n\"\"\"\n\nCREATE_TRIGGER = \"\"\"\nCREATE TRIGGER shop_order_sync_number\nBEFORE INSERT OR UPDATE ON shop_order\nFOR EACH ROW EXECUTE FUNCTION shop_order_sync_number()\n\"\"\"\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the latest applied shop migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                \"ALTER TABLE shop_order ADD COLUMN number_new bigint\",\n                CREATE_FUNCTION,\n                CREATE_TRIGGER,\n            ],\n            reverse_sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                \"DROP TRIGGER shop_order_sync_number ON shop_order\",\n                \"DROP FUNCTION shop_order_sync_number()\",\n                \"ALTER TABLE shop_order DROP COLUMN number_new\",\n            ],\n        ),\n    ]\n",
+        "when": "Release 1, in place of shop.0002_change. Remove the AlterField and leave the model as IntegerField: number_new is deliberately kept out of Django's state. If the lock timeout fires, run the migration again."
+      },
+      {
+        "name": "Backfill number_new in batches",
+        "code": "from django.db import migrations\n\nBATCH_SIZE = 5000\n\n\ndef backfill(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"Order\")\n    connection = schema_editor.connection\n    pk_column = connection.ops.quote_name(Order._meta.pk.column)\n    sql = (\n        \"UPDATE shop_order SET number_new = number \"\n        f\"WHERE {pk_column} = ANY(%s) AND number_new IS NULL\"\n    )\n    pks = Order._base_manager.using(connection.alias).order_by(\"pk\").values_list(\"pk\", flat=True)\n    batch = list(pks[:BATCH_SIZE])\n    while batch:\n        with connection.cursor() as cursor:\n            cursor.execute(sql, [batch])\n        batch = list(pks.filter(pk__gt=batch[-1])[:BATCH_SIZE])\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # the migration that added number_new and the trigger\n\n    operations = [\n        migrations.RunPython(backfill, migrations.RunPython.noop, elidable=True),\n    ]\n",
+        "when": "After step 1 is applied. Each batch commits on its own, so it is safe to rerun if interrupted. Run it off-peak and watch replication lag."
+      },
+      {
+        "name": "Add a NOT VALID not-null check on number_new",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the backfill migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                \"ALTER TABLE shop_order ADD CONSTRAINT shop_order_number_new_nn \"\n                \"CHECK (number_new IS NOT NULL) NOT VALID\",\n            ],\n            reverse_sql=\"ALTER TABLE shop_order DROP CONSTRAINT shop_order_number_new_nn\",\n        ),\n    ]\n",
+        "when": "After the backfill has finished. Check that `SELECT count(*) FROM shop_order WHERE number_new IS NULL` returns 0. This assumes `number` is NOT NULL today; if it is nullable, skip steps 3 to 5 and add null=True to the field in step 6."
+      },
+      {
+        "name": "Validate the not-null check",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the migration that added the check constraint\n\n    operations = [\n        migrations.RunSQL(\n            sql=\"ALTER TABLE shop_order VALIDATE CONSTRAINT shop_order_number_new_nn\",\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n    ]\n",
+        "when": "After step 3 is committed. It scans the table, but reads and writes carry on."
+      },
+      {
+        "name": "Set number_new NOT NULL",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the validation migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                \"ALTER TABLE shop_order ALTER COLUMN number_new SET NOT NULL\",\n                \"ALTER TABLE shop_order DROP CONSTRAINT shop_order_number_new_nn\",\n            ],\n            reverse_sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                \"ALTER TABLE shop_order ADD CONSTRAINT shop_order_number_new_nn \"\n                \"CHECK (number_new IS NOT NULL) NOT VALID\",\n                \"ALTER TABLE shop_order ALTER COLUMN number_new DROP NOT NULL\",\n            ],\n        ),\n    ]\n",
+        "when": "After step 4. The validated check lets PostgreSQL skip the table scan, so the exclusive lock is brief."
+      },
+      {
+        "name": "Point Order.number at number_new",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the SET NOT NULL migration\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            state_operations=[\n                migrations.AlterField(\n                    \"order\",\n                    \"number\",\n                    models.BigIntegerField(db_column=\"number_new\"),\n                ),\n            ],\n            database_operations=[],\n        ),\n    ]\n",
+        "when": "Release 2, after step 5. In the same release, change the field on Order to `number = models.BigIntegerField(db_column=\"number_new\")`. The trigger keeps old and new instances consistent during the rollout. Do not write values above 2147483647 until step 7 is done, because copying them into the old column fails."
+      },
+      {
+        "name": "Drop the trigger and the old column",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the state-only migration from release 2\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                \"DROP TRIGGER shop_order_sync_number ON shop_order\",\n                \"DROP FUNCTION shop_order_sync_number()\",\n                \"ALTER TABLE shop_order DROP COLUMN number\",\n            ],\n            # Restores the column only, empty; its data must be backfilled separately.\n            reverse_sql=\"ALTER TABLE shop_order ADD COLUMN number integer\",\n        ),\n    ]\n",
+        "when": "Release 3, once no release 1 instances or workers remain and nothing else reads the `number` column. This is the point of no return for rolling back to code that uses the old column, so check backups first. The column stays named number_new, mapped to Order.number."
+      }
+    ],
+    "additional_notes": [
+      "Before step 6, check for indexes, unique or check constraints, foreign keys and views that use `number`, including those in Meta. Recreate them on number_new (indexes with CONCURRENTLY), because dropping the old column removes its indexes and constraints or fails on dependent views.",
+      "Raw SQL, reports and replication or ETL consumers that name `number` must move to number_new before step 7. Also check that serializers and API clients can handle 64-bit values.",
+      "The backfill updates every row, which creates dead tuples and WAL and fires any other UPDATE triggers on shop_order. Check disk headroom and autovacuum first."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2303,
+    "output_tokens": 6368,
+    "cost_usd": 0.067767,
+    "latency_s": 43.2
+  }
+}

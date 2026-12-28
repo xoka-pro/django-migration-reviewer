@@ -1,0 +1,48 @@
+{
+  "advice": {
+    "summary": "Adding `running_number` as `bigserial` rewrites all of `shop_invoice` under an ACCESS EXCLUSIVE lock. Every read and write on the table, and any request or job that needs it, waits until the rewrite finishes.",
+    "steps": [
+      {
+        "name": "Add running_number as a nullable column",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration that came before 0002_change\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '5s'\", reverse_sql=migrations.RunSQL.noop),\n        migrations.AddField(\n            model_name=\"invoice\",\n            name=\"running_number\",\n            field=models.BigIntegerField(null=True),\n        ),\n        migrations.RunSQL(migrations.RunSQL.noop, reverse_sql=\"SET LOCAL lock_timeout = '5s'\"),\n    ]\n",
+        "when": "Deploy first, in place of 0002_change. It only changes the catalogue; if it hits the lock timeout, run it again."
+      },
+      {
+        "name": "Create the sequence and set the default",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the step 1 migration\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                migrations.RunSQL(\n                    sql=[\n                        \"SET LOCAL lock_timeout = '5s'\",\n                        \"CREATE SEQUENCE shop_invoice_running_number_seq AS bigint\",\n                        \"ALTER TABLE shop_invoice ALTER COLUMN running_number \"\n                        \"SET DEFAULT nextval('shop_invoice_running_number_seq')\",\n                        \"ALTER SEQUENCE shop_invoice_running_number_seq \"\n                        \"OWNED BY shop_invoice.running_number\",\n                    ],\n                    reverse_sql=[\n                        \"SET LOCAL lock_timeout = '5s'\",\n                        \"ALTER TABLE shop_invoice ALTER COLUMN running_number DROP DEFAULT\",\n                        \"DROP SEQUENCE shop_invoice_running_number_seq\",\n                    ],\n                ),\n            ],\n            state_operations=[\n                migrations.AlterField(\n                    model_name=\"invoice\",\n                    name=\"running_number\",\n                    field=models.BigIntegerField(\n                        null=True,\n                        db_default=models.Func(\n                            models.Value(\"shop_invoice_running_number_seq\"), function=\"nextval\"\n                        ),\n                    ),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "Deploy after step 1. Ship the model field with this `null=True` and `db_default` in the same release, and finish rolling it out before step 3. Code that has the field without `db_default` inserts explicit NULLs."
+      },
+      {
+        "name": "Backfill existing invoices in batches",
+        "code": "from django.db import migrations, models\n\nBATCH_SIZE = 2000\n\n\ndef backfill(apps, schema_editor):\n    Invoice = apps.get_model(\"shop\", \"Invoice\")\n    invoices = Invoice._base_manager.using(schema_editor.connection.alias)\n    missing = invoices.filter(running_number__isnull=True).order_by(\"pk\")\n    next_number = models.Func(\n        models.Value(\"shop_invoice_running_number_seq\"),\n        function=\"nextval\",\n        output_field=models.BigIntegerField(),\n    )\n    last_pk = None\n    while True:\n        batch = missing if last_pk is None else missing.filter(pk__gt=last_pk)\n        pks = list(batch.values_list(\"pk\", flat=True)[:BATCH_SIZE])\n        if not pks:\n            break\n        invoices.filter(pk__in=pks, running_number__isnull=True).update(\n            running_number=next_number\n        )\n        last_pk = pks[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # set to the step 2 migration\n\n    operations = [\n        migrations.RunPython(backfill, migrations.RunPython.noop, elidable=True),\n    ]\n",
+        "when": "Deploy after step 2, once no old application instance is still running. It can be rerun safely if interrupted. On a large table, run it off-peak and watch replication lag and table bloat."
+      },
+      {
+        "name": "Add a NOT VALID not-null check",
+        "code": "from django.contrib.postgres.operations import AddConstraintNotValid\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the step 3 migration\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '5s'\", reverse_sql=migrations.RunSQL.noop),\n        AddConstraintNotValid(\n            model_name=\"invoice\",\n            constraint=models.CheckConstraint(\n                condition=models.Q(running_number__isnull=False),\n                name=\"shop_invoice_running_number_not_null\",\n            ),\n        ),\n        migrations.RunSQL(migrations.RunSQL.noop, reverse_sql=\"SET LOCAL lock_timeout = '5s'\"),\n    ]\n",
+        "when": "Deploy after the backfill. First check that `SELECT count(*) FROM shop_invoice WHERE running_number IS NULL` returns 0. From this point, new writes that leave the column NULL are rejected."
+      },
+      {
+        "name": "Validate the not-null check",
+        "code": "from django.contrib.postgres.operations import ValidateConstraint\nfrom django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the step 4 migration\n\n    operations = [\n        ValidateConstraint(\n            model_name=\"invoice\",\n            name=\"shop_invoice_running_number_not_null\",\n        ),\n    ]\n",
+        "when": "Deploy after step 4, on its own. It scans the table but allows reads and writes while it does."
+      },
+      {
+        "name": "Set NOT NULL and drop the helper check",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the step 5 migration\n\n    operations = [\n        migrations.RunSQL(\"SET LOCAL lock_timeout = '5s'\", reverse_sql=migrations.RunSQL.noop),\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                migrations.RunSQL(\n                    sql=\"ALTER TABLE shop_invoice ALTER COLUMN running_number SET NOT NULL\",\n                    reverse_sql=\"ALTER TABLE shop_invoice ALTER COLUMN running_number DROP NOT NULL\",\n                ),\n            ],\n            state_operations=[\n                migrations.AlterField(\n                    model_name=\"invoice\",\n                    name=\"running_number\",\n                    field=models.BigIntegerField(\n                        db_default=models.Func(\n                            models.Value(\"shop_invoice_running_number_seq\"), function=\"nextval\"\n                        ),\n                    ),\n                ),\n            ],\n        ),\n        migrations.RemoveConstraint(\n            model_name=\"invoice\",\n            name=\"shop_invoice_running_number_not_null\",\n        ),\n        migrations.RunSQL(migrations.RunSQL.noop, reverse_sql=\"SET LOCAL lock_timeout = '5s'\"),\n    ]\n",
+        "when": "Deploy after step 5, and remove `null=True` from the model field in the same release. PostgreSQL uses the validated check to skip the table scan."
+      }
+    ],
+    "additional_notes": [
+      "Invoices created during the backfill get lower numbers than some older ones, and existing rows are not guaranteed to be numbered by age. If the number must follow creation order, change the plan before step 2.",
+      "Neither the original `bigserial` nor this plan makes `running_number` unique, and sequences can leave gaps. If it must be unique, build a unique index concurrently in a later migration; if invoice numbering must be gapless, a sequence is the wrong tool.",
+      "If the application connects with a different database role from the one running migrations, check before step 2 that default privileges give it USAGE on the new sequence. Otherwise inserts will fail."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2550,
+    "output_tokens": 5148,
+    "cost_usd": 0.05657489999999999,
+    "latency_s": 31.76
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "advice": {
+    "summary": "Deployed as is, `shop_customer` stays under an ACCESS EXCLUSIVE lock while every customer is saved one by one, so all reads and writes of the table wait until the migration commits. On a large table this can exhaust memory or overrun the deploy timeout, which rolls back both the new column and the backfill.",
+    "steps": [
+      {
+        "name": "Add the nullable full_name column",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # keep the real dependencies of shop.0002_change\n\n    operations = [\n        migrations.AddField(\n            model_name=\"customer\",\n            name=\"full_name\",\n            field=models.CharField(max_length=161, null=True),\n        ),\n    ]\n",
+        "when": "Deploy first, in place of the original shop.0002_change, with `full_name = models.CharField(max_length=161, null=True)` added to the Customer model. The ACCESS EXCLUSIVE lock is now brief, but check that no long-running transaction is using shop_customer, because the ALTER TABLE would queue behind it and block later queries."
+      },
+      {
+        "name": "Write full_name on every save",
+        "code": "from django.db import models\n\n\nclass Customer(models.Model):\n    # Merge into the existing model; keep its other fields, options and methods.\n    first_name = models.CharField(max_length=80)  # keep the real definition\n    last_name = models.CharField(max_length=80)  # keep the real definition\n    full_name = models.CharField(max_length=161, null=True)\n\n    def save(self, **kwargs):\n        self.full_name = f\"{self.first_name} {self.last_name}\".strip()\n        update_fields = kwargs.get(\"update_fields\")\n        if update_fields is not None:\n            update_fields = set(update_fields)\n            if update_fields & {\"first_name\", \"last_name\"}:\n                update_fields.add(\"full_name\")\n            kwargs[\"update_fields\"] = update_fields\n        super().save(**kwargs)\n",
+        "when": "Deploy after the column exists. Before the backfill, check that every web and worker process runs this code. Also update any path that writes names without calling save(), such as QuerySet.update(), bulk_create(), bulk_update() or raw SQL."
+      },
+      {
+        "name": "Backfill full_name in batches",
+        "code": "from django.db import migrations, transaction\n\n\ndef fill_full_name(apps, schema_editor):\n    Customer = apps.get_model(\"shop\", \"Customer\")\n    db = schema_editor.connection.alias\n    customers = Customer.objects.using(db)\n    last = 0\n    while ids := list(\n        customers.filter(pk__gt=last).order_by(\"pk\").values_list(\"pk\", flat=True)[:1000]\n    ):\n        with transaction.atomic(using=db):\n            # Lock the batch so a concurrent name change is not overwritten.\n            batch = (\n                customers.select_for_update(no_key=True)\n                .filter(pk__in=ids)\n                .order_by(\"pk\")\n                .only(\"pk\", \"first_name\", \"last_name\", \"full_name\")\n            )\n            changed = []\n            for customer in batch:\n                full_name = f\"{customer.first_name} {customer.last_name}\".strip()\n                if customer.full_name != full_name:\n                    customer.full_name = full_name\n                    changed.append(customer)\n            if changed:\n                customers.bulk_update(changed, [\"full_name\"])\n        last = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # depend on the migration that adds full_name (shop.0002_change)\n\n    operations = [\n        migrations.RunPython(fill_full_name, migrations.RunPython.noop),\n    ]\n",
+        "when": "Deploy once the previous step is live everywhere. It is safe to rerun if interrupted. The loop assumes a positive integer primary key, so check that first. If the table is too large for the deploy timeout, run this migration as a separate release job."
+      }
+    ],
+    "additional_notes": [
+      "Don't ship code that relies on `full_name` until the backfill has finished, because existing rows are NULL until then.",
+      "Consider running the column migration with a short PostgreSQL `lock_timeout` and retrying on failure, so a blocked ALTER TABLE doesn't stall other traffic."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2673,
+    "output_tokens": 2558,
+    "cost_usd": 0.031179399999999996,
+    "latency_s": 17.1
+  }
+}

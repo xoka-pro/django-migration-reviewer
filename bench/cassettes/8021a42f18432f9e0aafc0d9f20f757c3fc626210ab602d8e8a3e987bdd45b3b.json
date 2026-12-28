@@ -1,0 +1,27 @@
+{
+  "advice": {
+    "summary": "Deploying this as is blocks every INSERT, UPDATE and DELETE on `shop_order` while both indexes are built, so any request or job that writes orders waits. Because the migration is atomic, the lock taken for the first index is held until the second one has finished and the transaction commits.",
+    "steps": [
+      {
+        "name": "Add order_reference_idx concurrently",
+        "code": "from django.contrib.postgres.operations import AddIndexConcurrently\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    # Replace with the real dependencies of the original shop.0002_change.\n    dependencies = []\n\n    operations = [\n        AddIndexConcurrently(\n            \"order\",\n            models.Index(fields=[\"reference\"], name=\"order_reference_idx\"),\n        ),\n    ]\n",
+        "when": "Deploy first, in place of shop.0002_change. Check that the original has not been applied anywhere you need to keep, that no index named order_reference_idx already exists, and that no long-running transactions are open on the database, since the concurrent build waits for them."
+      },
+      {
+        "name": "Add order_number_idx concurrently",
+        "code": "from django.contrib.postgres.operations import AddIndexConcurrently\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    # Set to the migration from the previous step, e.g. (\"shop\", \"<step 1 migration name>\").\n    dependencies = []\n\n    operations = [\n        AddIndexConcurrently(\n            \"order\",\n            models.Index(fields=[\"number\"], name=\"order_number_idx\"),\n        ),\n    ]\n",
+        "when": "Deploy after step 1 has succeeded and order_reference_idx is valid (pg_index.indisvalid is true). Check that no index named order_number_idx already exists."
+      }
+    ],
+    "additional_notes": [
+      "A failed or cancelled concurrent build leaves an INVALID index behind. Remove it with DROP INDEX CONCURRENTLY before rerunning the migration.",
+      "If lock_timeout or statement_timeout is set for the migration connection, it can abort the concurrent build. Check both before deploying."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2709,
+    "output_tokens": 844,
+    "cost_usd": 0.0141869,
+    "latency_s": 6.33
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is makes every INSERT, UPDATE and DELETE on `shop_cart` wait until the unique index is built, so requests that create or change carts stall or time out. Rolling the release back would also stop at this migration with `IrreversibleError`.",
+    "steps": [
+      {
+        "name": "Make cart creation respect one open cart per customer",
+        "code": "",
+        "when": "Deploy first. Every path that creates a cart or sets status to 'open' should reuse the existing open cart, for example with get_or_create, and handle IntegrityError. The index starts rejecting duplicates while it is still being built, before the migration finishes."
+      },
+      {
+        "name": "Find and resolve duplicate open carts",
+        "code": "",
+        "when": "After step 1 is live everywhere, run: SELECT customer_id, count(*) FROM shop_cart WHERE status = 'open' AND customer_id IS NOT NULL GROUP BY customer_id HAVING count(*) > 1; It must return no rows before step 3. How to close or merge duplicates is a business decision. If it needs code, ship it as its own data migration."
+      },
+      {
+        "name": "Build the unique index concurrently",
+        "code": "from django.db import migrations, models\n\n\ndef drop_invalid_index(apps, schema_editor):\n    # A failed concurrent build leaves an INVALID index behind, which\n    # IF NOT EXISTS would silently accept on the next run.\n    with schema_editor.connection.cursor() as cursor:\n        cursor.execute(\n            \"SELECT 1 FROM pg_index \"\n            \"WHERE indexrelid = to_regclass('cart_one_open_per_customer') \"\n            \"AND NOT indisvalid\"\n        )\n        invalid = cursor.fetchone() is not None\n    if invalid:\n        schema_editor.execute(\n            \"DROP INDEX CONCURRENTLY IF EXISTS cart_one_open_per_customer\"\n        )\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # keep the real dependencies of shop.0002_change\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                migrations.RunPython(drop_invalid_index, migrations.RunPython.noop),\n                migrations.RunSQL(\n                    sql=\"\"\"\n                        CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS cart_one_open_per_customer\n                            ON shop_cart (customer_id)\n                            WHERE status = 'open'\n                    \"\"\",\n                    reverse_sql=\"DROP INDEX CONCURRENTLY IF EXISTS cart_one_open_per_customer\",\n                ),\n            ],\n            state_operations=[\n                migrations.AddConstraint(\n                    model_name=\"cart\",\n                    constraint=models.UniqueConstraint(\n                        fields=[\"customer_id\"],\n                        condition=models.Q(status=\"open\"),\n                        name=\"cart_one_open_per_customer\",\n                    ),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "Replaces shop.0002_change, after step 2 returns no rows. Ship it with the matching UniqueConstraint in Cart.Meta.constraints. Check that no long-running transactions are open, because the concurrent build waits for them. Afterwards, confirm that pg_index.indisvalid is true for the index."
+      }
+    ],
+    "additional_notes": [
+      "A duplicate created between the step 2 check and the build makes the migration fail. Resolve it and run the migration again.",
+      "If the deploy sets a short statement_timeout or lock_timeout, raise it for this migration, or the concurrent build may be cancelled and leave an invalid index."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2675,
+    "output_tokens": 2293,
+    "cost_usd": 0.0285349,
+    "latency_s": 16.47
+  }
+}

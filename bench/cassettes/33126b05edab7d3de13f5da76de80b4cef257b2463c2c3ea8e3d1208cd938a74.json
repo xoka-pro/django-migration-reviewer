@@ -1,0 +1,32 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is makes PostgreSQL check every existing row in `shop_order` while holding a SHARE ROW EXCLUSIVE lock on `shop_order` and `shop_customer`. Inserts, updates and deletes on both tables wait until the check finishes, while ordinary reads carry on.",
+    "steps": [
+      {
+        "name": "Add the foreign key as NOT VALID",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # keep the real dependencies of shop.0002_change\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                migrations.RunSQL(\n                    sql=[\n                        \"SET LOCAL lock_timeout = '2s'\",\n                        'ALTER TABLE \"shop_order\" '\n                        'ADD CONSTRAINT \"shop_order_customer_id_f638df20_fk_shop_customer_id\" '\n                        'FOREIGN KEY (\"customer_id\") REFERENCES \"shop_customer\" (\"id\") '\n                        'DEFERRABLE INITIALLY DEFERRED NOT VALID',\n                    ],\n                    reverse_sql=[\n                        \"SET LOCAL lock_timeout = '2s'\",\n                        'ALTER TABLE \"shop_order\" '\n                        'DROP CONSTRAINT \"shop_order_customer_id_f638df20_fk_shop_customer_id\"',\n                    ],\n                ),\n            ],\n            state_operations=[\n                migrations.AlterField(\n                    \"order\",\n                    \"customer\",\n                    models.ForeignKey(\"shop.customer\", models.CASCADE, null=True),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "Deploy first, in place of the current shop.0002_change. It skips the scan of existing rows but still needs a brief SHARE ROW EXCLUSIVE lock on both tables. If it hits the lock timeout, it rolls back and you can run it again. New and changed values are checked from this point on."
+      },
+      {
+        "name": "Find and repair orphaned orders",
+        "code": "",
+        "when": "After step 1, so that no new orphans can appear, and before step 3. Run: SELECT o.id, o.customer_id FROM shop_order o WHERE o.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM shop_customer c WHERE c.id = o.customer_id); Any row returned will make validation fail. Decide with the data owner whether to restore the customer, reassign the order or set customer_id to NULL, and back up the affected rows first."
+      },
+      {
+        "name": "Validate the foreign key",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # depend on the migration from step 1\n\n    operations = [\n        migrations.RunSQL(\n            sql='ALTER TABLE \"shop_order\" '\n            'VALIDATE CONSTRAINT \"shop_order_customer_id_f638df20_fk_shop_customer_id\"',\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n    ]\n",
+        "when": "Deploy on its own once the query in step 2 returns no rows. It scans shop_order without blocking reads or writes. Check that no statement_timeout on the migration connection is short enough to cancel the scan."
+      }
+    ],
+    "additional_notes": [
+      "Once step 1 is live, any code path that commits an order pointing to a missing customer, or deletes a customer with raw SQL while orders still reference it, will fail at commit. Check imports, cleanup jobs and test fixtures.",
+      "The SQL shown creates no index, so confirm that shop_order.customer_id already has one. Without it, deleting a customer scans shop_order. If it is missing, add it concurrently in a separate migration."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2554,
+    "output_tokens": 2786,
+    "cost_usd": 0.0330621,
+    "latency_s": 18.37
+  }
+}

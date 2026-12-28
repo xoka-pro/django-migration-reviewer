@@ -1,0 +1,36 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is would take an ACCESS EXCLUSIVE lock on `shop_order`, so every request that reads or writes orders would wait until the unique index on `number` is built. If `number` already has duplicates, the migration fails after making them wait.",
+    "steps": [
+      {
+        "name": "Stop the application creating duplicate order numbers",
+        "code": "",
+        "when": "Deploy first. Check every path that writes `Order.number` (views, tasks, imports, admin, scripts). Each must generate distinct values and handle `IntegrityError`, because the database starts rejecting duplicates as soon as the index build begins, before the constraint is attached."
+      },
+      {
+        "name": "Find and resolve existing duplicate order numbers",
+        "code": "",
+        "when": "After step 1 is live everywhere. Run `SELECT number, COUNT(*) FROM shop_order GROUP BY number HAVING COUNT(*) > 1;`. If it returns rows, decide with the data's owner how to renumber or merge them, and make that change separately from any schema migration. Continue only when the query returns no rows."
+      },
+      {
+        "name": "Build the unique index concurrently",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # Set to the migration that preceded shop.0002_change.\n\n    operations = [\n        # Removes an INVALID index left by a failed earlier attempt, so this can be re-run.\n        migrations.RunSQL(\n            sql='DROP INDEX CONCURRENTLY IF EXISTS \"shop_order_number_d6408b6d_uniq\"',\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n        migrations.RunSQL(\n            sql='CREATE UNIQUE INDEX CONCURRENTLY \"shop_order_number_d6408b6d_uniq\" ON \"shop_order\" (\"number\")',\n            reverse_sql='DROP INDEX CONCURRENTLY IF EXISTS \"shop_order_number_d6408b6d_uniq\"',\n        ),\n    ]\n",
+        "when": "Replaces shop.0002_change. Deploy after the duplicate query returns no rows. Reads and writes continue during the build, but it waits for older open transactions, so avoid long-running jobs. If it fails, fix the cause and run it again."
+      },
+      {
+        "name": "Attach the index as the unique constraint",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # Set to the concurrent index migration from the previous step.\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                # Give up quickly instead of queueing other queries behind this lock.\n                migrations.RunSQL(\n                    sql=\"SET LOCAL lock_timeout = '2s'\",\n                    reverse_sql=\"SET LOCAL lock_timeout = '2s'\",\n                ),\n                migrations.RunSQL(\n                    sql='ALTER TABLE \"shop_order\" ADD CONSTRAINT \"shop_order_number_d6408b6d_uniq\" UNIQUE USING INDEX \"shop_order_number_d6408b6d_uniq\"',\n                    reverse_sql='ALTER TABLE \"shop_order\" DROP CONSTRAINT \"shop_order_number_d6408b6d_uniq\"',\n                ),\n            ],\n            state_operations=[\n                migrations.AlterField(\"order\", \"number\", models.IntegerField(unique=True)),\n            ],\n        ),\n    ]\n",
+        "when": "Deploy after the index migration succeeds, together with `unique=True` on `Order.number` in the model. First check that the index is valid: `SELECT indisvalid FROM pg_index WHERE indexrelid = 'shop_order_number_d6408b6d_uniq'::regclass;` must return true. The ACCESS EXCLUSIVE lock is only brief; if the lock timeout is hit, run the migration again."
+      }
+    ],
+    "additional_notes": [
+      "If the database role or connection sets `statement_timeout`, it can cancel the concurrent build. Raise or disable it for that migration run."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2501,
+    "output_tokens": 2477,
+    "cost_usd": 0.029666500000000002,
+    "latency_s": 16.99
+  }
+}

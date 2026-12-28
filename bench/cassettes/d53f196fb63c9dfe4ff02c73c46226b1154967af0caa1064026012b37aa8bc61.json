@@ -1,0 +1,57 @@
+{
+  "advice": {
+    "summary": "Deploying this drops `shop_product_labels` with its data, so processes on the previous release fail on every query that uses `Product.labels`. It also holds ACCESS EXCLUSIVE on `shop_product` while changing `summary`, blocking all reads and writes, and the explicit `::varchar(300)` cast silently truncates longer values.",
+    "steps": [
+      {
+        "name": "Check summary lengths and enforce 300 characters in the app",
+        "code": "",
+        "when": "First. Run `SELECT count(*) FROM shop_product WHERE char_length(summary) > 300;` and decide with the data owner how to fix any such rows. Deploy validation so every writer (forms, serializers, imports, jobs) rejects or shortens longer values, then fix the rows and confirm the count is 0."
+      },
+      {
+        "name": "Remove labels from Django state and drop the join table's foreign keys",
+        "code": "from django.db import migrations\n\n# The join table stays, but Django no longer cleans it up when a product or\n# label is deleted. Without this, its foreign keys would make those deletes fail.\nDROP_FOREIGN_KEYS = \"\"\"\nDO $$\nDECLARE c record;\nBEGIN\n    FOR c IN SELECT conname FROM pg_constraint\n             WHERE conrelid = 'shop_product_labels'::regclass AND contype = 'f'\n    LOOP\n        EXECUTE format('ALTER TABLE shop_product_labels DROP CONSTRAINT %I', c.conname);\n    END LOOP;\nEND $$;\n\"\"\"\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the latest applied shop migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\"SET LOCAL lock_timeout = '2s';\", DROP_FOREIGN_KEYS],\n            # Reversing does not recreate the foreign keys.\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n        migrations.SeparateDatabaseAndState(\n            state_operations=[\n                migrations.RemoveField(model_name=\"product\", name=\"labels\"),\n            ],\n        ),\n    ]\n",
+        "when": "Release 1, together with removing `labels` from the `Product` model and every use of it. Run the migration before the new code takes traffic. It briefly locks the join table and the tables it references; if it hits the lock timeout, run it again."
+      },
+      {
+        "name": "Add summary_new and keep it in sync with a trigger",
+        "code": "from django.db import migrations\n\nCREATE_FUNCTION = \"\"\"\nCREATE FUNCTION shop_product_sync_summary() RETURNS trigger AS $$\nBEGIN\n    IF TG_OP = 'INSERT' THEN\n        IF NEW.summary_new IS NULL THEN\n            NEW.summary_new := NEW.summary;\n        ELSE\n            NEW.summary := NEW.summary_new;\n        END IF;\n    ELSIF NEW.summary_new IS DISTINCT FROM OLD.summary_new THEN\n        NEW.summary := NEW.summary_new;\n    ELSIF NEW.summary IS DISTINCT FROM OLD.summary THEN\n        NEW.summary_new := NEW.summary;\n    END IF;\n    RETURN NEW;\nEND;\n$$ LANGUAGE plpgsql;\n\"\"\"\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the labels state-removal migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s';\",\n                \"ALTER TABLE shop_product ADD COLUMN summary_new varchar(300);\",\n                CREATE_FUNCTION,\n                \"CREATE TRIGGER shop_product_sync_summary \"\n                \"BEFORE INSERT OR UPDATE ON shop_product \"\n                \"FOR EACH ROW EXECUTE FUNCTION shop_product_sync_summary();\",\n            ],\n            reverse_sql=[\n                \"DROP TRIGGER shop_product_sync_summary ON shop_product;\",\n                \"DROP FUNCTION shop_product_sync_summary();\",\n                \"ALTER TABLE shop_product DROP COLUMN summary_new;\",\n            ],\n        ),\n    ]\n",
+        "when": "After the length count is 0 and the validation is live, because from now on writing more than 300 characters raises a database error. Do not add `summary_new` to the model."
+      },
+      {
+        "name": "Backfill summary_new in batches",
+        "code": "from django.db import migrations\n\nBATCH_SQL = \"\"\"\nWITH batch AS (\n    SELECT id FROM shop_product WHERE id > %s ORDER BY id LIMIT 1000\n), updated AS (\n    UPDATE shop_product AS p SET summary_new = p.summary\n    FROM batch\n    WHERE p.id = batch.id AND p.summary_new IS NULL\n)\nSELECT max(id) FROM batch;\n\"\"\"\n\n\ndef backfill(apps, schema_editor):\n    last_id = 0  # assumes a positive integer primary key named id\n    with schema_editor.connection.cursor() as cursor:\n        while True:\n            # Autocommit: each batch commits on its own.\n            cursor.execute(BATCH_SQL, [last_id])\n            last_id = cursor.fetchone()[0]\n            if last_id is None:\n                break\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # the add-summary_new migration\n\n    operations = [\n        migrations.RunPython(backfill, migrations.RunPython.noop),\n    ]\n",
+        "when": "After the trigger is in place. It can be rerun if interrupted. Afterwards, `SELECT count(*) FROM shop_product WHERE summary_new IS DISTINCT FROM summary;` must return 0."
+      },
+      {
+        "name": "Make summary_new NOT NULL without a long lock",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # the backfill migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET lock_timeout = '2s';\",\n                \"ALTER TABLE shop_product DROP CONSTRAINT IF EXISTS shop_product_summary_new_nn;\",\n                \"ALTER TABLE shop_product ADD CONSTRAINT shop_product_summary_new_nn \"\n                \"CHECK (summary_new IS NOT NULL) NOT VALID;\",\n                \"ALTER TABLE shop_product VALIDATE CONSTRAINT shop_product_summary_new_nn;\",\n                \"ALTER TABLE shop_product ALTER COLUMN summary_new SET NOT NULL;\",\n                \"ALTER TABLE shop_product DROP CONSTRAINT shop_product_summary_new_nn;\",\n                \"RESET lock_timeout;\",\n            ],\n            reverse_sql=\"ALTER TABLE shop_product ALTER COLUMN summary_new DROP NOT NULL;\",\n        ),\n    ]\n",
+        "when": "After the backfill check returns 0. Validation scans the table but allows reads and writes. If a lock timeout stops it, run it again."
+      },
+      {
+        "name": "Switch Product.summary to the new column",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the NOT NULL migration\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            state_operations=[\n                migrations.AlterField(\n                    model_name=\"product\",\n                    name=\"summary\",\n                    field=models.CharField(max_length=300, db_column=\"summary_new\"),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "Release 2. In the same release, set the model field to `summary = models.CharField(max_length=300, db_column=\"summary_new\")` and point any raw SQL at `summary_new`. The trigger keeps old and new processes consistent during the rollout."
+      },
+      {
+        "name": "Drop the trigger and the old summary column",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the column-switch migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s';\",\n                \"DROP TRIGGER shop_product_sync_summary ON shop_product;\",\n                \"DROP FUNCTION shop_product_sync_summary();\",\n                \"ALTER TABLE shop_product DROP COLUMN summary;\",\n            ],\n        ),\n    ]\n",
+        "when": "Release 3, once no process or external consumer reads or writes the `summary` column and you no longer need to roll back to release 1. This is irreversible."
+      },
+      {
+        "name": "Drop the unused labels table",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # the latest applied shop migration\n\n    operations = [\n        # migrev: ignore[D001] reason=unused since release 1\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s';\",\n                \"DROP TABLE shop_product_labels;\",\n            ],\n        ),\n    ]\n",
+        "when": "Any release after release 1, once no process runs the old code and nothing else queries the table. Back up the data first if it may be needed, because this is irreversible."
+      }
+    ],
+    "additional_notes": [
+      "Indexes, constraints, views and grants that name `summary` specifically do not carry over to `summary_new`. Check for them before the switch and recreate any indexes concurrently.",
+      "The database column stays named `summary_new`, while the Python attribute stays `summary`. Renaming the column back would need another compatibility cycle."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2610,
+    "output_tokens": 7945,
+    "cost_usd": 0.08493130000000002,
+    "latency_s": 50.56
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is blocks all reads and writes on `shop_product` while the unique index on `sku` builds, so every request that touches the table waits, and writes stay blocked while the `_like` index builds until the transaction commits. If any `sku` values are duplicated, the migration fails and rolls back.",
+    "steps": [
+      {
+        "name": "Stop duplicate SKUs and clean up existing ones",
+        "code": "",
+        "when": "First, before any migration. Change every code path that writes `sku` (views, imports, admin, background jobs) so it cannot create a duplicate, then run `SELECT sku, COUNT(*) FROM shop_product GROUP BY sku HAVING COUNT(*) > 1;`. Resolve every row it returns, including repeated empty strings. Which row keeps a SKU is a business decision, so no automatic fix is given here. If you script the cleanup, deploy it as its own data migration."
+      },
+      {
+        "name": "Build both sku indexes concurrently",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # set to the migration that precedes the old shop.0002_change\n\n    operations = [\n        # Removes an INVALID index left behind by an earlier failed attempt.\n        migrations.RunSQL(\n            'DROP INDEX CONCURRENTLY IF EXISTS \"shop_product_sku_20049d15_uniq\"',\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n        migrations.RunSQL(\n            'CREATE UNIQUE INDEX CONCURRENTLY \"shop_product_sku_20049d15_uniq\" '\n            'ON \"shop_product\" (\"sku\")',\n            reverse_sql='DROP INDEX CONCURRENTLY IF EXISTS \"shop_product_sku_20049d15_uniq\"',\n        ),\n        migrations.RunSQL(\n            'DROP INDEX CONCURRENTLY IF EXISTS \"shop_product_sku_20049d15_like\"',\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n        migrations.RunSQL(\n            'CREATE INDEX CONCURRENTLY \"shop_product_sku_20049d15_like\" '\n            'ON \"shop_product\" (\"sku\" varchar_pattern_ops)',\n            reverse_sql='DROP INDEX CONCURRENTLY IF EXISTS \"shop_product_sku_20049d15_like\"',\n        ),\n    ]\n",
+        "when": "Replaces shop.0002_change. Deploy after the duplicate query returns no rows, and keep `unique=True` out of the model until the next step. If a duplicate slips in, the unique build fails; remove the duplicate and run the migration again."
+      },
+      {
+        "name": "Attach the unique constraint and update the model state",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the concurrent index migration from the previous step\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                # Give up quickly instead of queueing other queries behind this lock.\n                migrations.RunSQL(\n                    \"SET LOCAL lock_timeout = '2s'\",\n                    reverse_sql=migrations.RunSQL.noop,\n                ),\n                migrations.RunSQL(\n                    'ALTER TABLE \"shop_product\" '\n                    'ADD CONSTRAINT \"shop_product_sku_20049d15_uniq\" '\n                    'UNIQUE USING INDEX \"shop_product_sku_20049d15_uniq\"',\n                    reverse_sql=(\n                        \"SET LOCAL lock_timeout = '2s'; \"\n                        'ALTER TABLE \"shop_product\" '\n                        'DROP CONSTRAINT \"shop_product_sku_20049d15_uniq\"'\n                    ),\n                ),\n            ],\n            state_operations=[\n                migrations.AlterField(\n                    model_name=\"product\",\n                    name=\"sku\",\n                    field=models.CharField(max_length=40, unique=True),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "After the previous step has succeeded, shipped together with `unique=True` on `Product.sku` in the model. The lock is ACCESS EXCLUSIVE but only held for an instant. If it hits the lock timeout, run the migration again."
+      }
+    ],
+    "additional_notes": [
+      "Uniqueness is enforced while the concurrent unique index is still building, so a duplicate write can raise `IntegrityError` before the constraint is attached. Make sure the writing code handles it.",
+      "A concurrent build waits for older transactions to finish, and a `statement_timeout` or `lock_timeout` on the migration connection can cancel it and leave an INVALID index. Check those settings and avoid long-running transactions during step 2."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2774,
+    "output_tokens": 2970,
+    "cost_usd": 0.0357142,
+    "latency_s": 20.45
+  }
+}

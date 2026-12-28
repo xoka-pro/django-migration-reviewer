@@ -1,0 +1,21 @@
+{
+  "advice": {
+    "summary": "Deploying this would fill NULL `note` values on `shop.Order` in batches of 1,000, and the finding reports no lock. Rolling the release back would stop at `shop.0002_change` with `IrreversibleError`, because the `RunPython` has no `reverse_code`.",
+    "steps": [
+      {
+        "name": "Backfill Order.note with a reversible RunPython",
+        "code": "from django.db import migrations\n\n\ndef fill_note(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"Order\")\n    last = 0\n    while ids := list(\n        Order.objects.filter(pk__gt=last).order_by(\"pk\").values_list(\"pk\", flat=True)[:1000]\n    ):\n        Order.objects.filter(pk__in=ids, note=None).update(note=\"\")\n        last = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # keep the real dependencies of shop.0002_change\n\n    operations = [\n        migrations.RunPython(fill_note, migrations.RunPython.noop),\n    ]\n",
+        "when": "Replace shop.0002_change with this before it is deployed. The reverse does nothing, so a rollback gets past this migration and the filled values stay as empty strings; first check that the previous release treats \"\" the same as NULL."
+      }
+    ],
+    "additional_notes": [
+      "If the running application can still write NULL to `note`, rows created or updated during or after the backfill may remain NULL. Deploy the code that writes `\"\"` first, especially if you plan to make the column NOT NULL later."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2317,
+    "output_tokens": 957,
+    "cost_usd": 0.0138757,
+    "latency_s": 8.02
+  }
+}

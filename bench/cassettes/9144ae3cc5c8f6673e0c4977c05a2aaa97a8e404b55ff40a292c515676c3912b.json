@@ -1,0 +1,22 @@
+{
+  "advice": {
+    "summary": "The migration would fail, and the deploy with it: PostgreSQL rejects CREATE INDEX CONCURRENTLY inside a transaction, so order_reference_idx is never created on shop_order. No lock is taken on the table, but the release is blocked.",
+    "steps": [
+      {
+        "name": "Build order_reference_idx concurrently in a non-atomic migration",
+        "code": "from django.contrib.postgres.operations import AddIndexConcurrently\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    # Replace with the real dependencies of shop.0002_change.\n    dependencies = []\n\n    operations = [\n        AddIndexConcurrently(\n            \"order\",\n            models.Index(fields=[\"reference\"], name=\"order_reference_idx\"),\n        ),\n    ]\n",
+        "when": "Replace shop.0002_change with this and keep the index as its only operation. Before deploying, check that no index named order_reference_idx already exists on shop_order, and that no long-running transaction is open, because the concurrent build waits for it."
+      }
+    ],
+    "additional_notes": [
+      "If the concurrent build is interrupted or fails, PostgreSQL leaves an INVALID index behind. Drop it with DROP INDEX CONCURRENTLY order_reference_idx before rerunning the migration.",
+      "A statement_timeout on the migration connection can cancel a long build on a large table, so check it and raise it for this run if needed."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2286,
+    "output_tokens": 582,
+    "cost_usd": 0.0099582,
+    "latency_s": 4.93
+  }
+}

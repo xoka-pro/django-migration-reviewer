@@ -1,0 +1,28 @@
+{
+  "advice": {
+    "summary": "Deploying this renames `shop_order.note` to `comment` while processes from the previous release are still querying `note`, so their queries that touch the column fail until they are replaced. The `ALTER TABLE` also takes an ACCESS EXCLUSIVE lock, so reads and writes on `shop_order` wait while it is pending or held.",
+    "steps": [
+      {
+        "name": "Replace the rename with a state-only migration",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # keep the real dependencies of shop.0002_change\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            database_operations=[],\n            state_operations=[\n                migrations.RenameField(\"order\", \"note\", \"comment\"),\n                migrations.AlterField(\n                    model_name=\"order\",\n                    name=\"comment\",\n                    # Assumed definition: copy the real field's type and options.\n                    field=models.TextField(blank=True, db_column=\"note\"),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "Ship in the same release as the model change in the next step. First copy the existing field's type and options (null, default, max_length, index and so on) into `AlterField`, then check that `sqlmigrate shop 0002` shows no SQL that changes the schema and `makemigrations --check` reports no changes."
+      },
+      {
+        "name": "Rename the field in Python and keep the column",
+        "code": "from django.db import models\n\n\nclass Order(models.Model):\n    # Only the renamed field is shown; keep all other fields and Meta as they are.\n    # Assumed definition: it must match the one in the migration.\n    comment = models.TextField(blank=True, db_column=\"note\")\n",
+        "when": "Same release as the state-only migration, not on its own, because the model and migration state must agree. Update every use of `note` on `Order` to `comment`, including filters, `values()`, forms, admin and serializers. The column stays `note`, so old and new processes can run side by side."
+      }
+    ],
+    "additional_notes": [
+      "If the original 0002 has already run on a development or staging database, migrate back to 0001 there before replacing the file. Otherwise the column stays `comment` while the code queries `note`.",
+      "Raw SQL, reports and other consumers of the database must keep using `note`. If an API or form derives its key from the field name, clients will see `comment` unless you keep the old key explicitly.",
+      "If the column itself must be called `comment`, plan it separately across several releases: add the new column, write to both, backfill, switch reads, then drop `note`."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2251,
+    "output_tokens": 1866,
+    "cost_usd": 0.0225334,
+    "latency_s": 13.96
+  }
+}

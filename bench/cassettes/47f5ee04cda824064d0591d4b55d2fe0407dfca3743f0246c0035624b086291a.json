@@ -1,0 +1,48 @@
+{
+  "advice": {
+    "summary": "Deploying this as is would make PostgreSQL rewrite all of `shop_order` to generate a UUID for every existing row. All reads and writes on the table, and the requests behind them, would wait on an ACCESS EXCLUSIVE lock until the rewrite finishes.",
+    "steps": [
+      {
+        "name": "Add token as a nullable column with no default",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration that came before shop.0002_change\n\n    operations = [\n        migrations.AddField(\n            model_name=\"order\",\n            name=\"token\",\n            field=models.UUIDField(null=True),\n        ),\n    ]\n",
+        "when": "Deploy first, in place of shop.0002_change, with the model field set to `models.UUIDField(null=True)`. This changes only the catalog, but it still needs a brief ACCESS EXCLUSIVE lock, so check for long-running transactions on shop_order."
+      },
+      {
+        "name": "Set the database default for new rows",
+        "code": "from django.contrib.postgres.functions import RandomUUID\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the step 1 migration\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                migrations.RunSQL(\n                    'ALTER TABLE \"shop_order\" ALTER COLUMN \"token\" SET DEFAULT (GEN_RANDOM_UUID())',\n                    reverse_sql='ALTER TABLE \"shop_order\" ALTER COLUMN \"token\" DROP DEFAULT',\n                ),\n            ],\n            state_operations=[\n                migrations.AlterField(\n                    model_name=\"order\",\n                    name=\"token\",\n                    field=models.UUIDField(null=True, db_default=RandomUUID()),\n                ),\n            ],\n        ),\n    ]\n",
+        "when": "Deploy after step 1, with the model field set to `models.UUIDField(null=True, db_default=RandomUUID())`. Code from step 1 still inserts an explicit NULL, so wait until every web and worker process runs the new model before starting step 3."
+      },
+      {
+        "name": "Backfill existing rows in batches",
+        "code": "from django.contrib.postgres.functions import RandomUUID\nfrom django.db import migrations\n\nBATCH_SIZE = 2000\n\n\ndef fill_token(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"order\")\n    orders = Order.objects.using(schema_editor.connection.alias)\n    last_pk = None\n    while True:\n        pending = orders.filter(token__isnull=True).order_by(\"pk\")\n        if last_pk is not None:\n            pending = pending.filter(pk__gt=last_pk)\n        pks = list(pending.values_list(\"pk\", flat=True)[:BATCH_SIZE])\n        if not pks:\n            break\n        orders.filter(pk__in=pks, token__isnull=True).update(token=RandomUUID())\n        last_pk = pks[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # set to the step 2 migration\n\n    operations = [\n        migrations.RunPython(fill_token, migrations.RunPython.noop, elidable=True),\n    ]\n",
+        "when": "Deploy after step 2 is fully rolled out. Each batch commits on its own, so it is safe to rerun if interrupted; watch replication lag and dead tuples while it runs."
+      },
+      {
+        "name": "Add a NOT VALID check that token is not null",
+        "code": "from django.contrib.postgres.operations import AddConstraintNotValid\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the step 3 migration\n\n    operations = [\n        AddConstraintNotValid(\n            model_name=\"order\",\n            constraint=models.CheckConstraint(\n                condition=models.Q(token__isnull=False),\n                name=\"shop_order_token_not_null\",\n            ),\n        ),\n    ]\n",
+        "when": "Deploy after the backfill has finished and `SELECT count(*) FROM shop_order WHERE token IS NULL` returns 0. From now on, any insert or update that leaves token NULL fails."
+      },
+      {
+        "name": "Validate the not-null check",
+        "code": "from django.contrib.postgres.operations import ValidateConstraint\nfrom django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the step 4 migration\n\n    operations = [\n        ValidateConstraint(model_name=\"order\", name=\"shop_order_token_not_null\"),\n    ]\n",
+        "when": "Deploy after step 4 has committed, as a separate migration. It scans the table but allows reads and writes while it does."
+      },
+      {
+        "name": "Set NOT NULL and drop the temporary check",
+        "code": "from django.contrib.postgres.functions import RandomUUID\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the step 5 migration\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            database_operations=[\n                migrations.RunSQL(\n                    'ALTER TABLE \"shop_order\" ALTER COLUMN \"token\" SET NOT NULL',\n                    reverse_sql='ALTER TABLE \"shop_order\" ALTER COLUMN \"token\" DROP NOT NULL',\n                ),\n            ],\n            state_operations=[\n                migrations.AlterField(\n                    model_name=\"order\",\n                    name=\"token\",\n                    field=models.UUIDField(db_default=RandomUUID()),\n                ),\n            ],\n        ),\n        migrations.RemoveConstraint(model_name=\"order\", name=\"shop_order_token_not_null\"),\n    ]\n",
+        "when": "Deploy after step 5, with the model field set to `models.UUIDField(db_default=RandomUUID())`. The validated check lets PostgreSQL set NOT NULL without scanning the table."
+      }
+    ],
+    "additional_notes": [
+      "Steps 1, 2, 4 and 6 are quick but still need an ACCESS EXCLUSIVE lock, and waiting for it blocks later queries. Run them with a short `lock_timeout` and retry if it expires.",
+      "Code that reads `token` must handle NULL until the backfill in step 3 is complete.",
+      "The field is neither unique nor indexed. If orders will be looked up by `token`, add a unique index concurrently in a separate change."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2400,
+    "output_tokens": 4439,
+    "cost_usd": 0.05426509999999999,
+    "latency_s": 29.42
+  }
+}

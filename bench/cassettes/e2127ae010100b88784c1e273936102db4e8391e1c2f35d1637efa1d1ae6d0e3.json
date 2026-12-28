@@ -1,0 +1,26 @@
+{
+  "advice": {
+    "summary": "The migration drops the database default on `shop_order.status` right after adding the column, so every order INSERT from processes still running the previous release fails with a NOT NULL violation. Anyone placing an order through those processes gets an error until they are all replaced.",
+    "steps": [
+      {
+        "name": "Add status with a database default",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    # Replace with the real dependencies of shop.0002_change.\n    dependencies = []\n\n    operations = [\n        migrations.AddField(\n            model_name=\"order\",\n            name=\"status\",\n            field=models.CharField(default=\"new\", db_default=\"new\", max_length=20),\n        ),\n    ]\n",
+        "when": "Deploy first, replacing the current contents of shop.0002_change, and run it while the previous release is still serving. First check that the original version has not been applied to any database you keep, because Django will not re-run an edited migration. Then use `sqlmigrate shop 0002` to confirm there is no DROP DEFAULT."
+      },
+      {
+        "name": "Release the model with the status field",
+        "code": "from django.db import models\n\n\nclass Order(models.Model):\n    # Keep the existing fields, Meta and methods; only status is new.\n    status = models.CharField(default=\"new\", db_default=\"new\", max_length=20)\n",
+        "when": "Roll out after the migration has run. Commit it in the same pull request as the migration so `makemigrations --check` stays clean. Keep `db_default` while any release that does not know the column could still run, including a rollback target."
+      }
+    ],
+    "additional_notes": [
+      "Adding the column is quick on PostgreSQL 17 with a constant default, but it still needs a brief ACCESS EXCLUSIVE lock on `shop_order`. If a long transaction holds the table, the waiting ALTER queues later reads and writes behind it, so run it with a `lock_timeout` and retry if it times out."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2325,
+    "output_tokens": 1217,
+    "cost_usd": 0.016524900000000002,
+    "latency_s": 9.75
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is would take a SHARE lock on shop_order while order_reference_idx is built. Reads continue, but every INSERT, UPDATE and DELETE on the table waits until the build ends.",
+    "steps": [
+      {
+        "name": "Build order_reference_idx concurrently",
+        "code": "from django.contrib.postgres.operations import AddIndexConcurrently\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # keep the real dependencies of shop.0002_change\n\n    operations = [\n        AddIndexConcurrently(\n            \"order\",\n            models.Index(fields=[\"reference\"], name=\"order_reference_idx\"),\n        ),\n    ]\n",
+        "when": "Deploy this in place of the original shop.0002_change, provided that one has not been applied anywhere it matters. First check for long-running transactions on the database, because the concurrent build waits for them to finish."
+      }
+    ],
+    "additional_notes": [
+      "If the concurrent build fails or is cancelled, it leaves an INVALID index named order_reference_idx. Drop it with DROP INDEX CONCURRENTLY before running the migration again.",
+      "A statement_timeout or lock_timeout set on the migration connection can abort the build, so check both before deploying."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2335,
+    "output_tokens": 527,
+    "cost_usd": 0.014897800000000001,
+    "latency_s": 5.12
+  }
+}

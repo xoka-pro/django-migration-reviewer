@@ -1,0 +1,27 @@
+{
+  "advice": {
+    "summary": "Adding `archived` takes an ACCESS EXCLUSIVE lock on `shop_order`, which is held until `fill_note` has gone through every row and the transaction commits. Until then, every read and write on `shop_order` waits, and batching does not help because no batch commits on its own.",
+    "steps": [
+      {
+        "name": "Add the nullable archived column",
+        "code": "from django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # Set to the migration that 0002_change currently depends on.\n\n    operations = [\n        migrations.AddField(\"order\", \"archived\", models.BooleanField(null=True)),\n    ]\n",
+        "when": "Deploy first, replacing 0002_change, together with the `archived` field on the Order model. The lock is brief, but the ALTER TABLE still has to wait for running transactions on shop_order and blocks new queries while it waits, so check for long-running transactions first."
+      },
+      {
+        "name": "Backfill note in a separate non-atomic migration",
+        "code": "from django.db import migrations\n\n\ndef fill_note(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"Order\")\n    last = 0\n    while ids := list(\n        Order.objects.filter(pk__gt=last).order_by(\"pk\").values_list(\"pk\", flat=True)[:1000]\n    ):\n        Order.objects.filter(pk__in=ids, note=None).update(note=\"\")\n        last = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False  # Each batch commits on its own, so row locks are short.\n\n    dependencies = []  # Set to the migration from the previous step.\n\n    operations = [\n        migrations.RunPython(fill_note, migrations.RunPython.noop),\n    ]\n",
+        "when": "Deploy after the column migration has been applied. If it is interrupted, it is safe to run again because only rows where note is NULL are updated."
+      }
+    ],
+    "additional_notes": [
+      "If the application can still save `note` as NULL, deploy a change that writes an empty string before the backfill. Otherwise NULL values can reappear during or after it.",
+      "Consider running the migration with a short PostgreSQL `lock_timeout` and retrying on failure, so a blocked ALTER TABLE does not queue other traffic behind it."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2418,
+    "output_tokens": 1544,
+    "cost_usd": 0.0199946,
+    "latency_s": 12.68
+  }
+}

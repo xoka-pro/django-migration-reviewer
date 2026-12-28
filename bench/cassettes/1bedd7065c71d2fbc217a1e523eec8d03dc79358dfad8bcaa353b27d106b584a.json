@@ -1,0 +1,22 @@
+{
+  "advice": {
+    "summary": "The deploy fails: PostgreSQL rejects `DROP INDEX CONCURRENTLY` inside a transaction, so `shop.0002_change` is not applied and `review_rating_created_idx` on the `review` model's table stays in place. No one waits on a lock, but anything in the release that depends on this migration is blocked.",
+    "steps": [
+      {
+        "name": "Drop review_rating_created_idx outside a transaction",
+        "code": "from django.contrib.postgres.operations import RemoveIndexConcurrently\nfrom django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    # Replace with the real dependencies of shop.0002_change.\n    dependencies = []\n\n    operations = [\n        RemoveIndexConcurrently(\n            model_name=\"review\",\n            name=\"review_rating_created_idx\",\n        ),\n    ]\n",
+        "when": "Replace shop.0002_change with this and deploy it on its own, with the index also removed from Review.Meta.indexes. First check that no important query still uses the index (idx_scan in pg_stat_user_indexes, including on read replicas) and that no long-running transaction is open, because the concurrent drop waits for it."
+      }
+    ],
+    "additional_notes": [
+      "If a `lock_timeout` or `statement_timeout` cancels the concurrent drop, the index can be left marked invalid: it is no longer used by queries but is still updated on writes. Running the migration again is safe because the SQL uses `IF EXISTS`.",
+      "Reversing this migration rebuilds the index, which takes time and I/O on a large table."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2272,
+    "output_tokens": 947,
+    "cost_usd": 0.013573100000000001,
+    "latency_s": 7.74
+  }
+}
