@@ -29,5 +29,6 @@
       "docs": "https://www.postgresql.org/docs/17/sql-createindex.html",
       "suppressed": null
     }
-  ]
+  ],
+  "advice": {}
 }

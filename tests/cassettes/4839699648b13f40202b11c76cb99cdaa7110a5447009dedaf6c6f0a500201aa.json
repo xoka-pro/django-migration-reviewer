@@ -1,0 +1,22 @@
+{
+  "advice": {
+    "summary": "Deploying forward blocks no reads or writes on `shop_customer`, since the index is built concurrently. Rolling the release back would stop with `IrreversibleError` at the `ANALYZE` step, leaving whoever runs the rollback unable to unapply this migration.",
+    "steps": [
+      {
+        "name": "Add a no-op reverse to the ANALYZE step",
+        "code": "from django.contrib.postgres.operations import AddIndexConcurrently\nfrom django.db import migrations, models\nfrom django.db.models.functions import Lower\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    # Keep the real dependencies of 0006_customer_email_lower.\n    dependencies = []\n\n    operations = [\n        AddIndexConcurrently(\n            \"customer\",\n            models.Index(Lower(\"email\"), name=\"customer_email_lower\"),\n        ),\n        # ANALYZE only refreshes planner statistics, so there is nothing to undo.\n        migrations.RunSQL(\n            \"ANALYZE shop_customer\",\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n    ]\n",
+        "when": "Replace `shop.0006_customer_email_lower` with this before it is deployed. Check first for long-running transactions, because the concurrent build waits for them to finish."
+      }
+    ],
+    "additional_notes": [
+      "If the concurrent build fails or is cancelled, it can leave an invalid `customer_email_lower` index behind. Drop it with `DROP INDEX CONCURRENTLY IF EXISTS customer_email_lower;` before running the migration again, including when a later `ANALYZE` failure left a valid index in place.",
+      "Check that `Customer.Meta.indexes` declares the same `Lower(\"email\")` index under this name, or the next `makemigrations` will generate a removal."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2310,
+    "output_tokens": 1244,
+    "cost_usd": 0.016639900000000003,
+    "latency_s": 8.64
+  }
+}

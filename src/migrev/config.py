@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from migrev.advise.pricing import check_model
 from migrev.errors import MigrevError
 from migrev.model import Severity
 from migrev.rules.engine import RULE_IDS
@@ -19,12 +20,19 @@ class Config(BaseModel):
     disable: frozenset[str] = frozenset()
     # Warnings about a single one of these tables become blocking.
     large_tables: frozenset[str] = frozenset()
+    model: str = "claude-sonnet-5-6"
 
     @field_validator("disable")
     @classmethod
     def _known_rules(cls, value: frozenset[str]) -> frozenset[str]:
         if unknown := value - set(RULE_IDS):
             raise ValueError(f"unknown rules: {', '.join(sorted(unknown))}")
+        return value
+
+    @field_validator("model")
+    @classmethod
+    def _has_a_price(cls, value: str) -> str:
+        check_model(value)
         return value
 
     @field_validator("fail_on")

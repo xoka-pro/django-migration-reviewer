@@ -1,0 +1,22 @@
+{
+  "advice": {
+    "summary": "Deploying this as it is would block every INSERT, UPDATE and DELETE on `shop_order` until `order_reference_idx` is built. Anything that writes orders would wait or time out, while ordinary reads would carry on.",
+    "steps": [
+      {
+        "name": "Build order_reference_idx concurrently",
+        "code": "from django.contrib.postgres.operations import AddIndexConcurrently\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # keep the dependencies of the original 0003_order_reference_index\n\n    operations = [\n        AddIndexConcurrently(\n            \"order\",\n            models.Index(fields=[\"reference\"], name=\"order_reference_idx\"),\n        ),\n    ]\n",
+        "when": "Replace the original shop.0003_order_reference_index with this, keeping the index in Order.Meta.indexes. First check that the migration has not already been applied and that no index named order_reference_idx exists. Deploy at a quiet time with no long-running transactions on the database."
+      }
+    ],
+    "additional_notes": [
+      "If the concurrent build fails or is cancelled, it can leave an INVALID index behind. Check pg_index.indisvalid, then run DROP INDEX CONCURRENTLY order_reference_idx before retrying.",
+      "A statement_timeout or lock_timeout on the migration connection can cancel the build, so check both settings for the role that runs migrations."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2336,
+    "output_tokens": 576,
+    "cost_usd": 0.0154018,
+    "latency_s": 4.92
+  }
+}

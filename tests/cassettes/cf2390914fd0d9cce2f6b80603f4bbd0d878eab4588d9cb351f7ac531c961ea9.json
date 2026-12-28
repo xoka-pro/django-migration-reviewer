@@ -1,0 +1,23 @@
+{
+  "advice": {
+    "summary": "Deployed as is, the backfill loads every `shop.Order` row into memory and saves them one by one in a single transaction, so anything that updates or deletes an already-saved order waits until the commit, and a large table can exhaust memory or overrun the deploy timeout. Rolling the release back past this migration would also stop with `IrreversibleError`.",
+    "steps": [
+      {
+        "name": "Replace 0005 with a batched, reversible backfill",
+        "code": "from django.db import migrations, models\n\nBATCH_SIZE = 1000\n\n\ndef fill_status(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"Order\")\n    orders = Order.objects.using(schema_editor.connection.alias)\n    last = None\n    while True:\n        remaining = orders.order_by(\"pk\")\n        if last is not None:\n            remaining = remaining.filter(pk__gt=last)\n        ids = list(remaining.values_list(\"pk\", flat=True)[:BATCH_SIZE])\n        if not ids:\n            break\n        # One UPDATE per batch, committed on its own because atomic = False.\n        # A NULL or zero total gives \"new\", as in the original truth test.\n        orders.filter(pk__in=ids).update(\n            status=models.Case(\n                models.When(\n                    models.Q(total__isnull=True) | models.Q(total=0),\n                    then=models.Value(\"new\"),\n                ),\n                default=models.Value(\"paid\"),\n            )\n        )\n        last = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # keep the real dependencies of shop.0005_backfill_status\n\n    operations = [\n        migrations.RunPython(fill_status, migrations.RunPython.noop),\n    ]\n",
+        "when": "Deploy instead of the current shop.0005_backfill_status, before it has been applied in production. First check that `total` is numeric and that overwriting every existing `status` is intended. If the run is interrupted, committed batches stay and rerunning is safe as long as `status` is still meant to follow `total`. The reverse does nothing, so rolling back leaves the filled values in place."
+      }
+    ],
+    "additional_notes": [
+      "Every row's `status` is overwritten from `total`, including any other value such as a refunded or cancelled state. If those can exist, restrict the update to rows that have not been filled yet.",
+      "Orders created or changed while the backfill runs, or afterwards by old code, can end up with a wrong or empty `status`. Make sure the application code that sets `status` on write is live before the backfill starts.",
+      "`update()` does not call `save()` or send save signals, and does not refresh `auto_now` fields. If anything relies on those during this backfill, handle it explicitly."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2513,
+    "output_tokens": 1889,
+    "cost_usd": 0.029196800000000002,
+    "latency_s": 14.02
+  }
+}

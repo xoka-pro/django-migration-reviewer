@@ -1,0 +1,32 @@
+{
+  "advice": {
+    "summary": "Deployed as it is, every INSERT into `shop_order` from processes still running the previous release fails, because `status` is NOT NULL with no database default. The `customer_id` index build also blocks every INSERT, UPDATE and DELETE on `shop_order` until it finishes, so anyone creating or changing orders has to wait.",
+    "steps": [
+      {
+        "name": "Add status with a database default and customer without an index",
+        "code": "from django.db import migrations, models\nimport django.db.models.deletion\n\n\nclass Migration(migrations.Migration):\n    # Replaces shop.0002_order_status_customer.\n    dependencies = []  # keep the real dependencies of 0002\n\n    operations = [\n        migrations.AddField(\n            \"order\",\n            \"status\",\n            models.CharField(default=\"new\", db_default=\"new\", max_length=20),\n        ),\n        migrations.AddField(\n            \"order\",\n            \"customer\",\n            models.ForeignKey(\n                null=True,\n                on_delete=django.db.models.deletion.CASCADE,\n                to=\"shop.customer\",\n                db_index=False,\n            ),\n        ),\n    ]\n",
+        "when": "First. Run it before the new code starts, while the previous release is still serving. `db_default` keeps the default in the database, so old processes can go on inserting orders. Check that 0002 has not already been applied in any environment, because Django will not re-run an edited migration."
+      },
+      {
+        "name": "Build the customer index concurrently",
+        "code": "from django.contrib.postgres.operations import AddIndexConcurrently\nfrom django.db import migrations, models\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n\n    dependencies = []  # set to the step 1 migration: (\"shop\", \"0002_order_status_customer\")\n\n    operations = [\n        AddIndexConcurrently(\n            \"order\",\n            models.Index(fields=[\"customer\"], name=\"shop_order_customer_id_idx\"),\n        ),\n    ]\n",
+        "when": "After step 1, as a separate migration run, and before traffic relies on looking up orders by customer. Check for long-running transactions first, since the concurrent build waits for them. If the build fails, drop the invalid `shop_order_customer_id_idx` index before retrying."
+      },
+      {
+        "name": "Update the Order model and release the code",
+        "code": "from django.db import models\n\n\nclass Order(models.Model):\n    # Keep the existing fields; only the parts below change.\n    status = models.CharField(default=\"new\", db_default=\"new\", max_length=20)\n    customer = models.ForeignKey(\n        \"shop.Customer\",\n        null=True,\n        on_delete=models.CASCADE,\n        db_index=False,\n    )\n\n    class Meta:\n        # Merge with any existing Meta options and indexes.\n        indexes = [\n            models.Index(fields=[\"customer\"], name=\"shop_order_customer_id_idx\"),\n        ]\n",
+        "when": "Commit this together with the two migrations so that model and migration state match. Start the new code only after step 1 has been applied."
+      }
+    ],
+    "additional_notes": [
+      "Step 1 still needs brief locks on `shop_order` and `shop_customer`. If it queues behind a long transaction, later queries queue behind it, so run it with a short `lock_timeout` and retry on failure.",
+      "`on_delete=CASCADE` is applied by Django, not by the database. During a rolling deploy, an old process deleting a customer that already has linked orders will get a foreign key error."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2814,
+    "output_tokens": 2467,
+    "cost_usd": 0.0361338,
+    "latency_s": 16.62
+  }
+}

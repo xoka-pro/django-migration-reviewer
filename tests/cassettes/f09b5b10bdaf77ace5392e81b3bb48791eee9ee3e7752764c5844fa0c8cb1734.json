@@ -1,0 +1,53 @@
+{
+  "advice": {
+    "summary": "Deploying this as is would rewrite `shop_order` and its indexes under an ACCESS EXCLUSIVE lock. Every read and write of orders would wait until the rewrite finishes.",
+    "steps": [
+      {
+        "name": "Add total_new and a trigger that keeps both columns in sync",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the migration before shop.0004\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                'ALTER TABLE \"shop_order\" ADD COLUMN \"total_new\" bigint NULL',\n                \"\"\"\n                CREATE FUNCTION shop_order_sync_total() RETURNS trigger\n                LANGUAGE plpgsql AS $$\n                BEGIN\n                    IF TG_OP = 'INSERT' THEN\n                        IF NEW.total_new IS NULL THEN\n                            NEW.total_new := NEW.total;\n                        ELSE\n                            NEW.total := NEW.total_new;\n                        END IF;\n                    ELSIF NEW.total_new IS DISTINCT FROM OLD.total_new THEN\n                        NEW.total := NEW.total_new;\n                    ELSIF NEW.total IS DISTINCT FROM OLD.total THEN\n                        NEW.total_new := NEW.total;\n                    END IF;\n                    RETURN NEW;\n                END\n                $$\n                \"\"\",\n                'CREATE TRIGGER shop_order_sync_total BEFORE INSERT OR UPDATE ON \"shop_order\" '\n                'FOR EACH ROW EXECUTE FUNCTION shop_order_sync_total()',\n            ],\n            reverse_sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                'DROP TRIGGER shop_order_sync_total ON \"shop_order\"',\n                \"DROP FUNCTION shop_order_sync_total()\",\n                'ALTER TABLE \"shop_order\" DROP COLUMN \"total_new\"',\n            ],\n        ),\n    ]\n",
+        "when": "Deploy first, in place of the AlterField migration, and leave the model unchanged. The trigger does the dual write, including for bulk updates and raw SQL. If the lock times out, nothing is applied, so run it again."
+      },
+      {
+        "name": "Backfill total_new in batches",
+        "code": "from django.db import migrations\n\n\ndef backfill(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"Order\")\n    connection = schema_editor.connection\n    pk = connection.ops.quote_name(Order._meta.pk.column)\n    orders = Order.objects.using(connection.alias).order_by(\"pk\")\n    last = None\n    while True:\n        page = orders if last is None else orders.filter(pk__gt=last)\n        ids = list(page.values_list(\"pk\", flat=True)[:1000])\n        if not ids:\n            break\n        with connection.cursor() as cursor:\n            cursor.execute(\n                'UPDATE \"shop_order\" SET \"total_new\" = \"total\" '\n                f'WHERE {pk} = ANY(%s) AND \"total_new\" IS NULL',\n                [ids],\n            )\n        last = ids[-1]\n\n\nclass Migration(migrations.Migration):\n    atomic = False\n    dependencies = []  # set to the add-column migration\n\n    operations = [\n        migrations.RunPython(backfill, migrations.RunPython.noop),\n    ]\n",
+        "when": "Deploy after the trigger is live. Each batch commits on its own, so it is safe to rerun. Watch replication lag and WAL volume."
+      },
+      {
+        "name": "Add a NOT VALID not-null check on total_new",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the backfill migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                'ALTER TABLE \"shop_order\" ADD CONSTRAINT shop_order_total_new_nn '\n                'CHECK (\"total_new\" IS NOT NULL) NOT VALID',\n            ],\n            reverse_sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                'ALTER TABLE \"shop_order\" DROP CONSTRAINT shop_order_total_new_nn',\n            ],\n        ),\n    ]\n",
+        "when": "Deploy after the backfill completes. Check that `SELECT count(*) FROM shop_order WHERE total_new IS NULL` returns 0."
+      },
+      {
+        "name": "Validate the not-null check",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the NOT VALID check migration\n\n    operations = [\n        migrations.RunSQL(\n            sql='ALTER TABLE \"shop_order\" VALIDATE CONSTRAINT shop_order_total_new_nn',\n            reverse_sql=migrations.RunSQL.noop,\n        ),\n    ]\n",
+        "when": "Deploy on its own after the check is added. It scans the table but allows reads and writes."
+      },
+      {
+        "name": "Set total_new to NOT NULL",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the validate migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                'ALTER TABLE \"shop_order\" ALTER COLUMN \"total_new\" SET NOT NULL',\n                'ALTER TABLE \"shop_order\" DROP CONSTRAINT shop_order_total_new_nn',\n            ],\n            reverse_sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                'ALTER TABLE \"shop_order\" ADD CONSTRAINT shop_order_total_new_nn '\n                'CHECK (\"total_new\" IS NOT NULL) NOT VALID',\n                'ALTER TABLE \"shop_order\" ALTER COLUMN \"total_new\" DROP NOT NULL',\n            ],\n        ),\n    ]\n",
+        "when": "Deploy after validation succeeds. The validated check lets PostgreSQL skip the table scan."
+      },
+      {
+        "name": "Switch the model to read and write total_new",
+        "code": "from django.db import migrations, models\n\n\n# Ship in the same release, in the Order model:\n#     total = models.BigIntegerField(db_column=\"total_new\")\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the SET NOT NULL migration\n\n    operations = [\n        migrations.SeparateDatabaseAndState(\n            state_operations=[\n                migrations.AlterField(\n                    \"order\", \"total\", models.BigIntegerField(db_column=\"total_new\")\n                ),\n            ],\n            database_operations=[],\n        ),\n    ]\n",
+        "when": "Deploy after total_new is NOT NULL. Old and new instances can run side by side because the trigger syncs both directions. First move any raw SQL, views or reports from `total` to `total_new`. Values above 2147483647 still fail until the next step."
+      },
+      {
+        "name": "Drop the trigger and the old total column",
+        "code": "from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n    dependencies = []  # set to the model switch migration\n\n    operations = [\n        migrations.RunSQL(\n            sql=[\n                \"SET LOCAL lock_timeout = '2s'\",\n                'DROP TRIGGER shop_order_sync_total ON \"shop_order\"',\n                \"DROP FUNCTION shop_order_sync_total()\",\n                'ALTER TABLE \"shop_order\" DROP COLUMN \"total\"',\n            ],\n        ),\n    ]\n",
+        "when": "Deploy only once no instance, job or external consumer uses the old column and you no longer need to roll back the switch. This cannot be reversed, so confirm you have a recent backup."
+      }
+    ],
+    "additional_notes": [
+      "Before starting, check for indexes, constraints, views or triggers that use `total`. Recreate them for `total_new` before the switch, building indexes with CONCURRENTLY.",
+      "The column stays named `total_new` in the database, while the Django field is still `total`.",
+      "The backfill updates every existing row, which creates dead tuples and table bloat. Check that there is enough disk space and that autovacuum keeps up."
+    ]
+  },
+  "usage": {
+    "input_tokens": 2312,
+    "output_tokens": 6698,
+    "cost_usd": 0.0763901,
+    "latency_s": 42.02
+  }
+}

@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "base_sha": "b78a5fb32734027e3e52e08127004f7e86cfcedc",
+  "head_sha": "514950a00781a6b51a76ab265886997e008cf648",
+  "django_version": "6.1.4",
+  "migrations": [
+    {
+      "app": "shop",
+      "name": "0002_order_status_customer",
+      "path": "shop/migrations/0002_order_status_customer.py",
+      "atomic": true,
+      "operations": [
+        {
+          "index": 0,
+          "kind": "AddField",
+          "description": "Add field status to order",
+          "sql": [
+            "ALTER TABLE \"shop_order\" ADD COLUMN \"status\" varchar(20) DEFAULT 'new' NOT NULL;",
+            "ALTER TABLE \"shop_order\" ALTER COLUMN \"status\" DROP DEFAULT;"
+          ],
+          "source": "migrations.AddField(\"order\", \"status\", models.CharField(default=\"new\", max_length=20))",
+          "line": 8,
+          "columns": [
+            {
+              "table": "shop_order",
+              "column": "status",
+              "old_type": null,
+              "new_type": "varchar(20)",
+              "null_checked": false
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "kind": "AddField",
+          "description": "Add field customer to order",
+          "sql": [
+            "ALTER TABLE \"shop_order\" ADD COLUMN \"customer_id\" bigint NULL CONSTRAINT \"shop_order_customer_id_f638df20_fk_shop_customer_id\" REFERENCES \"shop_customer\"(\"id\") DEFERRABLE INITIALLY DEFERRED; SET CONSTRAINTS \"shop_order_customer_id_f638df20_fk_shop_customer_id\" IMMEDIATE;",
+            "CREATE INDEX \"shop_order_customer_id_f638df20\" ON \"shop_order\" (\"customer_id\");"
+          ],
+          "source": "migrations.AddField(\n            \"order\",\n            \"customer\",\n            models.ForeignKey(\n                null=True, on_delete=django.db.models.deletion.CASCADE, to=\"shop.customer\"\n            ),\n        )",
+          "line": 9,
+          "columns": [
+            {
+              "table": "shop_order",
+              "column": "customer_id",
+              "old_type": null,
+              "new_type": "bigint",
+              "null_checked": false
+            }
+          ]
+        }
+      ],
+      "is_new": true,
+      "collect_error": null
+    },
+    {
+      "app": "shop",
+      "name": "0003_order_reference_index",
+      "path": "shop/migrations/0003_order_reference_index.py",
+      "atomic": true,
+      "operations": [
+        {
+          "index": 0,
+          "kind": "AddIndex",
+          "description": "Create index order_reference_idx on field(s) reference of model order",
+          "sql": [
+            "CREATE INDEX \"order_reference_idx\" ON \"shop_order\" (\"reference\");"
+          ],
+          "source": "migrations.AddIndex(\n            \"order\", models.Index(fields=[\"reference\"], name=\"order_reference_idx\")\n        )",
+          "line": 7,
+          "columns": []
+        }
+      ],
+      "is_new": true,
+      "collect_error": null
+    },
+    {
+      "app": "shop",
+      "name": "0004_order_total_bigint",
+      "path": "shop/migrations/0004_order_total_bigint.py",
+      "atomic": true,
+      "operations": [
+        {
+          "index": 0,
+          "kind": "AlterField",
+          "description": "Alter field total on order",
+          "sql": [
+            "ALTER TABLE \"shop_order\" ALTER COLUMN \"total\" TYPE bigint USING \"total\"::bigint;"
+          ],
+          "source": "migrations.AlterField(\"order\", \"total\", models.BigIntegerField())",
+          "line": 7,
+          "columns": [
+            {
+              "table": "shop_order",
+              "column": "total",
+              "old_type": "integer",
+              "new_type": "bigint",
+              "null_checked": false
+            }
+          ]
+        }
+      ],
+      "is_new": true,
+      "collect_error": null
+    },
+    {
+      "app": "shop",
+      "name": "0005_backfill_status",
+      "path": "shop/migrations/0005_backfill_status.py",
+      "atomic": true,
+      "operations": [
+        {
+          "index": 0,
+          "kind": "RunPython",
+          "description": "Raw Python operation",
+          "sql": [],
+          "source": "from django.db import migrations\ndef fill_status(apps, schema_editor):\n    Order = apps.get_model(\"shop\", \"Order\")\n    for order in Order.objects.all():\n        order.status = \"paid\" if order.total else \"new\"\n        order.save()\nmigrations.RunPython(fill_status)",
+          "line": 13,
+          "columns": []
+        }
+      ],
+      "is_new": true,
+      "collect_error": null
+    },
+    {
+      "app": "shop",
+      "name": "0006_customer_email_lower",
+      "path": "shop/migrations/0006_customer_email_lower.py",
+      "atomic": false,
+      "operations": [
+        {
+          "index": 0,
+          "kind": "AddIndexConcurrently",
+          "description": "Concurrently create index customer_email_lower on field(s)  of model customer",
+          "sql": [
+            "CREATE INDEX CONCURRENTLY \"customer_email_lower\" ON \"shop_customer\" ((LOWER(\"email\")));"
+          ],
+          "source": "AddIndexConcurrently(\"customer\", models.Index(Lower(\"email\"), name=\"customer_email_lower\"))",
+          "line": 10,
+          "columns": []
+        },
+        {
+          "index": 1,
+          "kind": "RunSQL",
+          "description": "Raw SQL operation",
+          "sql": [
+            "ANALYZE shop_customer;"
+          ],
+          "source": "migrations.RunSQL(\"ANALYZE shop_customer\")",
+          "line": 11,
+          "columns": []
+        }
+      ],
+      "is_new": true,
+      "collect_error": null
+    }
+  ]
+}

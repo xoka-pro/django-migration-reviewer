@@ -1,0 +1,19 @@
+# USD per 1M tokens.
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+as_of = 2026-12-28
+
+[models.claude-haiku-5-5]
+input = 0.10
+output = 0.50
+# The whole request costs more once its prompt is longer than this.
+long_prompt_tokens = 100_000
+long_input = 0.50
+long_output = 2.50
+
+[models.claude-sonnet-5-6]
+input = 2.0
+output = 10.0
+
+[models.claude-opus-5-6]
+input = 4.0
+output = 20.0

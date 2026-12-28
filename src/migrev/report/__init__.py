@@ -1,7 +1,8 @@
 """Render the result of a review."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from migrev.advise.schema import CheckedAdvice
 from migrev.model import Bundle, Finding, Severity
 
 
@@ -9,6 +10,8 @@ from migrev.model import Bundle, Finding, Severity
 class Review:
     bundle: Bundle
     findings: list[Finding]
+    # By "app.name". Only ever displayed: counts and the exit code ignore it.
+    advice: dict[str, CheckedAdvice] = field(default_factory=dict)
 
     @property
     def active(self) -> list[Finding]:

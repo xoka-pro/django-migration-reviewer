@@ -16,6 +16,7 @@ def render(review: Review) -> str:
             "counts": {s.value: review.count(s) for s in Severity},
             "errors": [{"path": path, "error": error} for path, error in review.errors],
             "findings": [f.model_dump(mode="json") for f in review.findings],
+            "advice": {name: a.model_dump(mode="json") for name, a in review.advice.items()},
         },
         indent=2,
         ensure_ascii=False,
