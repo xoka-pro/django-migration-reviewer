@@ -16,6 +16,7 @@ class Changes:
     base_sha: str
     head_sha: str
     paths: list[str]  # relative to root
+    added: frozenset[str]
 
 
 def looks_like_migration(path: str) -> bool:
@@ -53,12 +54,15 @@ def changed_python_files(project_dir: Path, base: str) -> Changes:
             f"no common ancestor with {base!r}; in CI check out with fetch-depth: 0"
         ) from exc
     # --no-renames turns a renamed migration into an added one: it is new to the database.
-    diff = _git(root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=AMT", base_sha)
+    diff = ("diff", "--name-only", "-z", "--no-renames")
+    added = _git(root, *diff, "--diff-filter=A", base_sha)
+    modified = _git(root, *diff, "--diff-filter=MT", base_sha)
     untracked = _git(root, "ls-files", "-z", "--others", "--exclude-standard")
-    paths = {p for p in (diff + untracked).split("\0") if p.endswith(".py")}
+    paths = {p for p in (added + modified + untracked).split("\0") if p.endswith(".py")}
     return Changes(
         root=root,
         base_sha=base_sha,
         head_sha=_git(root, "rev-parse", "HEAD").strip(),
         paths=sorted(paths),
+        added=frozenset((added + untracked).split("\0")),
     )

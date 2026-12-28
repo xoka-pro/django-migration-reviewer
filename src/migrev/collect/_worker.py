@@ -9,6 +9,7 @@ pull request (settings, apps, migrations) and must never see a secret.
 
 import json
 import os
+import re
 import sys
 from typing import Any
 
@@ -29,13 +30,52 @@ def _column_type(state: Any, app_label: str, model_name: str, field: str, conn: 
     return model._meta.db_table, column.column, column.db_parameters(connection=conn)["type"]
 
 
-def _patch_operations(recorded: list[dict[str, Any]], conn: Any) -> None:
+def _unvalidated_constraints(operations: list[Any]) -> set[str]:
+    """Names of constraints that Django's state lists but Postgres never checked."""
+    from django.contrib.postgres.operations import AddConstraintNotValid, ValidateConstraint
+    from django.db.migrations.operations import RunSQL, SeparateDatabaseAndState
+
+    names: set[str] = set()
+    for operation in operations:
+        if isinstance(operation, AddConstraintNotValid):
+            names.add(operation.constraint.name)
+        elif isinstance(operation, ValidateConstraint):
+            names.discard(operation.name)
+        elif isinstance(operation, SeparateDatabaseAndState):
+            # The SQL is custom, so the constraint may well be NOT VALID.
+            nested = operation.state_operations
+            names |= {o.constraint.name for o in nested if hasattr(o, "constraint")}
+            names -= _validated_by_sql(operation.database_operations)
+        elif isinstance(operation, RunSQL):
+            names -= _validated_by_sql([operation])
+    return names
+
+
+def _validated_by_sql(operations: list[Any]) -> set[str]:
+    text = " ".join(str(getattr(operation, "sql", "")) for operation in operations)
+    return set(re.findall(r'(?i)validate\s+constraint\s+"?(\w+)', text))
+
+
+def _null_checked(model: Any, field: str, unvalidated: set[str]) -> bool:
+    from django.db.models import CheckConstraint
+
+    return any(
+        isinstance(constraint, CheckConstraint)
+        and constraint.name not in unvalidated
+        and constraint.condition.connector == "AND"
+        and not constraint.condition.negated
+        and (f"{field}__isnull", False) in constraint.condition.children
+        for constraint in model._meta.constraints
+    )
+
+
+def _patch_operations(recorded: list[dict[str, Any]], unvalidated: set[str], conn: Any) -> None:
     """Record column types, and make sure RunPython code is never called.
 
     Patching the classes also covers operations nested in SeparateDatabaseAndState,
     which Django would otherwise really execute while collecting SQL.
     """
-    from django.db.migrations.operations import AddField, AlterField, RunPython
+    from django.db.migrations.operations import AddField, AlterField, RunPython, RunSQL
 
     def skip(self: Any, app_label: str, editor: Any, from_state: Any, to_state: Any) -> None:
         return None
@@ -45,20 +85,51 @@ def _patch_operations(recorded: list[dict[str, Any]], conn: Any) -> None:
     def recording(original: Any, has_old: bool) -> Any:
         def forwards(self: Any, app_label: str, editor: Any, from_state: Any, to_state: Any) -> Any:
             table, column, new = _column_type(to_state, app_label, self.model_name, self.name, conn)
-            old = None
+            change = {"table": table, "column": column, "old_type": None, "new_type": new}
             if has_old:
-                _, _, old = _column_type(from_state, app_label, self.model_name, self.name, conn)
-            recorded.append({"table": table, "column": column, "old_type": old, "new_type": new})
+                _, _, change["old_type"] = _column_type(
+                    from_state, app_label, self.model_name, self.name, conn
+                )
+                model = from_state.apps.get_model(app_label, self.model_name)
+                change["null_checked"] = _null_checked(model, self.name, unvalidated)
+            recorded.append(change)
             return original(self, app_label, editor, from_state, to_state)
 
         return forwards
 
+    original_run_sql = RunSQL.database_forwards
+
+    def run_sql(self: Any, app_label: str, editor: Any, from_state: Any, to_state: Any) -> Any:
+        """Raw SQL names no old type, so look up every column it may be about."""
+        text = str(self.sql)
+        for model in from_state.apps.get_models(include_auto_created=True):
+            if model._meta.db_table not in text:
+                continue
+            for field in model._meta.local_concrete_fields:
+                if field.column in text:
+                    recorded.append(
+                        {
+                            "table": model._meta.db_table,
+                            "column": field.column,
+                            "old_type": field.db_parameters(connection=conn)["type"],
+                            "new_type": None,
+                            "null_checked": _null_checked(model, field.name, unvalidated),
+                        }
+                    )
+        return original_run_sql(self, app_label, editor, from_state, to_state)
+
+    RunSQL.database_forwards = run_sql
     AddField.database_forwards = recording(AddField.database_forwards, False)
     AlterField.database_forwards = recording(AlterField.database_forwards, True)
 
 
 def _collect_operations(
-    migration: Any, state: Any, conn: Any, recorded: list[dict[str, Any]]
+    migration: Any,
+    earlier: list[Any],
+    state: Any,
+    conn: Any,
+    recorded: list[dict[str, Any]],
+    unvalidated: set[str],
 ) -> list[dict[str, Any]]:
     """Same steps as ``sqlmigrate``, but each statement keeps its operation.
 
@@ -72,6 +143,8 @@ def _collect_operations(
     with conn.schema_editor(collect_sql=True, atomic=False) as editor:
         for index, operation in enumerate(migration.operations):
             recorded.clear()
+            unvalidated.clear()
+            unvalidated |= _unvalidated_constraints([*earlier, *migration.operations[:index]])
             start = len(editor.collected_sql)
             if operation.reduces_to_sql:
                 old_state = state.clone()
@@ -129,7 +202,8 @@ def collect(request: dict[str, Any]) -> dict[str, Any]:
         order += [k for k in loader.graph.forwards_plan(key) if k in selected and k not in order]
 
     recorded: list[dict[str, Any]] = []
-    _patch_operations(recorded, connection)
+    unvalidated: set[str] = set()
+    _patch_operations(recorded, unvalidated, connection)
     migrations = []
     for key in order:
         migration = loader.disk_migrations[key]
@@ -138,12 +212,21 @@ def collect(request: dict[str, Any]) -> dict[str, Any]:
             "name": key[1],
             "path": selected[key],
             "atomic": migration.atomic,
+            "replaces": bool(migration.replaces),
             "operations": [],
             "error": None,
         }
         try:
             state = loader.project_state(key, at_end=False)
-            entry["operations"] = _collect_operations(migration, state, connection, recorded)
+            earlier = [
+                operation
+                for ancestor in loader.graph.forwards_plan(key)
+                if ancestor != key
+                for operation in loader.graph.nodes[ancestor].operations
+            ]
+            entry["operations"] = _collect_operations(
+                migration, earlier, state, connection, recorded, unvalidated
+            )
         except Exception as exc:  # reported per migration, never swallowed
             entry["error"] = f"{type(exc).__name__}: {exc}"
         migrations.append(entry)

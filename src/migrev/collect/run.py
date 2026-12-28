@@ -21,13 +21,15 @@ def collect(project_dir: Path, base: str, settings_module: str | None, python: s
     migrations = []
     for item in data["migrations"]:
         path = Path(item["path"])
+        relative = path.relative_to(changes.root).as_posix()
         fragments = split_operations(path.read_text(encoding="utf-8"), len(item["operations"]))
         migrations.append(
             Migration(
                 app=item["app"],
                 name=item["name"],
-                path=path.relative_to(changes.root).as_posix(),
+                path=relative,
                 atomic=item["atomic"],
+                is_new=relative in changes.added and not item["replaces"],
                 operations=[
                     Operation(index=i, source=fragment.source, line=fragment.line, **operation)
                     for i, (operation, fragment) in enumerate(

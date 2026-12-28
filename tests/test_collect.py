@@ -27,6 +27,7 @@ def answer(repo, *, error=None, found=True):
         "name": "0002_a",
         "path": str((repo / "shop/migrations/0002_a.py").resolve()),
         "atomic": True,
+        "replaces": False,
         "operations": [] if error else [operation],
         "error": error,
     }

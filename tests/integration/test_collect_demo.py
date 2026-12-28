@@ -54,7 +54,13 @@ def test_bundle_for_five_kinds_of_migration(demo):
     # The index is deferred by Django and must still belong to its own operation.
     assert any(s.startswith("CREATE INDEX") for s in customer["sql"])
     assert by_name["0004_order_total_bigint"]["operations"][0]["columns"] == [
-        {"table": "shop_order", "column": "total", "old_type": "integer", "new_type": "bigint"}
+        {
+            "table": "shop_order",
+            "column": "total",
+            "old_type": "integer",
+            "new_type": "bigint",
+            "null_checked": False,
+        }
     ]
     assert "for order in" in by_name["0005_backfill_status"]["operations"][0]["source"]
     assert by_name["0006_customer_email_lower"]["atomic"] is False
@@ -138,3 +144,59 @@ def test_broken_settings_exit_2_with_a_clear_message(demo, caplog, text, message
     write(repo, "config/settings.py", text)
     assert collect(repo, base) == (2, None)
     assert message in caplog.text
+
+
+ADD_NULLABLE = 'migrations.AddField("order", "note", models.CharField(max_length=9, null=True))'
+NOT_NULL = 'models.CheckConstraint(condition=models.Q(note__isnull=False), name="note_not_null")'
+
+
+@pytest.mark.parametrize(
+    ("earlier", "checked"),
+    [
+        (f'migrations.AddConstraint("order", {NOT_NULL})', True),
+        (f'AddConstraintNotValid("order", {NOT_NULL})', False),
+        (
+            f'AddConstraintNotValid("order", {NOT_NULL}), '
+            'ValidateConstraint("order", "note_not_null")',
+            True,
+        ),
+        (
+            f'AddConstraintNotValid("order", {NOT_NULL}), '
+            "migrations.RunSQL('ALTER TABLE shop_order VALIDATE CONSTRAINT \"note_not_null\"')",
+            True,
+        ),
+        ("", False),
+    ],
+)
+@pytest.mark.parametrize("raw", [True, False])
+def test_validated_check_from_an_earlier_release_is_recognised(demo, earlier, checked, raw):
+    repo, _ = demo
+    header = (
+        "from django.contrib.postgres.operations import AddConstraintNotValid, ValidateConstraint\n"
+        "from django.db import migrations, models\n"
+        "class Migration(migrations.Migration):\n"
+        '    dependencies = [("shop", "{}")]\n    operations = [{}]\n'
+    )
+    write(
+        repo,
+        "shop/migrations/0007_a.py",
+        header.format("0006_customer_email_lower", f"{ADD_NULLABLE}, {earlier}"),
+    )
+    base = commit(repo)
+    change = 'migrations.AlterField("order", "note", models.CharField(max_length=9))'
+    if raw:
+        change = "migrations.RunSQL('ALTER TABLE shop_order ALTER note SET NOT NULL')"
+    write(repo, "shop/migrations/0008_b.py", header.format("0007_a", change))
+    code, bundle = collect(repo, base)
+    assert code == 0
+    (column,) = bundle["migrations"][0]["operations"][0]["columns"]
+    assert column["null_checked"] is checked
+    assert column["old_type"] == "varchar(9)"
+
+
+def test_edited_migration_is_not_new(demo):
+    repo, _ = demo
+    path = repo / "shop/migrations/0001_initial.py"
+    path.write_text(path.read_text() + "\n# edited\n")
+    _, bundle = collect(repo, "HEAD")
+    assert [m["is_new"] for m in bundle["migrations"]] == [False]
