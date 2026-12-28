@@ -103,6 +103,8 @@ make setup
 make demo
 ```
 
+![make demo in a terminal](docs/demo.gif)
+
 On your own project, with a Postgres that its settings can reach (an empty one is enough, nothing
 is written to it):
 
