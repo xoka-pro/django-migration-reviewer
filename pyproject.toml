@@ -14,6 +14,12 @@ dependencies = [
 migrev = "migrev.cli:main"
 
 [dependency-groups]
+bench = [
+    "django-migration-linter==7.0.0",
+    "matplotlib>=3.10",
+    "pyyaml>=6.0.5",
+    "squawk-cli==2.77.0",
+]
 dev = [
     "django>=6.1.4,<6.2",
     "mypy>=2.5",

@@ -1,0 +1,58 @@
+{
+  "note": "First run of the holdout, before any fix. migrev crashed on one migration, which counts as a wrong answer.",
+  "date": "2026-12-28",
+  "versions": {
+    "migrev": "0.1.0",
+    "python": "3.13.12",
+    "django": "6.1.4",
+    "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
+    "django-migration-linter": "7.0.0",
+    "squawk": "2.77.0"
+  },
+  "dangerous": 10,
+  "safe": 5,
+  "tools": {
+    "migrev": {
+      "tp": 10,
+      "fp": 1,
+      "fn": 0,
+      "tn": 4,
+      "precision": 0.909,
+      "recall": 1.0,
+      "f1": 0.952,
+      "median_seconds": 0.59
+    },
+    "django-migration-linter": {
+      "tp": 8,
+      "fp": 2,
+      "fn": 2,
+      "tn": 3,
+      "precision": 0.8,
+      "recall": 0.8,
+      "f1": 0.8,
+      "median_seconds": 0.43
+    },
+    "squawk (all rules)": {
+      "tp": 9,
+      "fp": 4,
+      "fn": 1,
+      "tn": 1,
+      "precision": 0.692,
+      "recall": 0.9,
+      "f1": 0.783,
+      "median_seconds": 0.43
+    },
+    "squawk (safety rules)": {
+      "tp": 8,
+      "fp": 2,
+      "fn": 2,
+      "tn": 3,
+      "precision": 0.8,
+      "recall": 0.8,
+      "f1": 0.8,
+      "median_seconds": 0.43
+    }
+  },
+  "migrev_crashes": 1,
+  "migrev_exact_rule_ids": 12
+}

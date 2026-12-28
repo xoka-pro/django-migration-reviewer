@@ -1,4 +1,4 @@
-.PHONY: setup check test-int lint-workflows demo cassettes
+.PHONY: setup check test-int lint-workflows demo cassettes bench locks
 
 setup:
 	uv sync
@@ -27,3 +27,13 @@ demo:
 cassettes:
 	rm -f tests/cassettes/*.json
 	uv run migrev review --bundle demo/bundle.json --llm subscription --cassettes tests/cassettes || [ $$? -eq 1 ]
+
+# Compares three tools and writes results/bench.json. Needs Docker. Uses the recorded answers in
+# bench/cassettes; LLM=subscription or LLM=api asks for missing ones after showing the cost.
+LLM = replay
+bench:
+	uv run --group bench python -m bench.run --llm $(LLM) $(if $(YES),--yes)
+
+# Write pauses on 5 million rows: results/locks.json and docs/locks.svg. Takes several minutes.
+locks:
+	uv run --group bench python -m bench.locks

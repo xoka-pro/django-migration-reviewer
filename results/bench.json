@@ -1,0 +1,664 @@
+{
+  "date": "2026-12-28",
+  "command": "make bench",
+  "versions": {
+    "migrev": "0.1.0",
+    "python": "3.13.12",
+    "django": "6.1.4",
+    "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
+    "django-migration-linter": "7.0.0",
+    "squawk": "2.77.0"
+  },
+  "hardware": "Darwin arm64, 12 CPUs",
+  "model": "claude-sonnet-5-6",
+  "prompt_version": "advice-1",
+  "rows_per_table_for_advice": 5,
+  "open": {
+    "dangerous": 20,
+    "safe": 10,
+    "tools": {
+      "migrev": {
+        "tp": 20,
+        "fp": 0,
+        "fn": 0,
+        "tn": 10,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "median_seconds": 0.59
+      },
+      "django-migration-linter": {
+        "tp": 15,
+        "fp": 3,
+        "fn": 5,
+        "tn": 7,
+        "precision": 0.833,
+        "recall": 0.75,
+        "f1": 0.789,
+        "median_seconds": 0.43
+      },
+      "squawk (all rules)": {
+        "tp": 17,
+        "fp": 9,
+        "fn": 3,
+        "tn": 1,
+        "precision": 0.654,
+        "recall": 0.85,
+        "f1": 0.739,
+        "median_seconds": 0.43
+      },
+      "squawk (safety rules)": {
+        "tp": 15,
+        "fp": 3,
+        "fn": 5,
+        "tn": 7,
+        "precision": 0.833,
+        "recall": 0.75,
+        "f1": 0.789,
+        "median_seconds": 0.43
+      }
+    },
+    "migrev_crashes": 0,
+    "migrev_exact_rule_ids": 30,
+    "advice": {
+      "ran": 0,
+      "failed": 0,
+      "rejected": 0,
+      "no_migration": 0,
+      "no_answer": 20,
+      "share_that_ran": null,
+      "mean_cost_usd": null,
+      "median_latency_s": null
+    }
+  },
+  "open_cases": {
+    "add-check-constraint": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "L005"
+        ],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "constraint-missing-not-valid",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "constraint-missing-not-valid"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "add-foreign-key-field": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "L001"
+        ],
+        "django-migration-linter": [
+          "CREATE_INDEX",
+          "CREATE_INDEX_EXCLUSIVE"
+        ],
+        "squawk (all rules)": [
+          "adding-foreign-key-constraint",
+          "require-concurrent-index-creation",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "adding-foreign-key-constraint",
+          "require-concurrent-index-creation"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "add-index": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "L001"
+        ],
+        "django-migration-linter": [
+          "CREATE_INDEX"
+        ],
+        "squawk (all rules)": [
+          "require-concurrent-index-creation",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "require-concurrent-index-creation"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "add-random-uuid": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "R002"
+        ],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "adding-field-with-default",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "adding-field-with-default"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "add-required-field": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "C002"
+        ],
+        "django-migration-linter": [
+          "NOT_NULL"
+        ],
+        "squawk (all rules)": [
+          "ban-drop-default",
+          "prefer-text-field",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "ban-drop-default"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "concurrent-index-in-transaction": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "L002"
+        ],
+        "django-migration-linter": [
+          "SQLMIGRATE_ERROR"
+        ],
+        "squawk (all rules)": [
+          "SQLMIGRATE_ERROR"
+        ],
+        "squawk (safety rules)": [
+          "SQLMIGRATE_ERROR"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "enable-foreign-key": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "L003"
+        ],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "adding-foreign-key-constraint",
+          "constraint-missing-not-valid",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "adding-foreign-key-constraint",
+          "constraint-missing-not-valid"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "integer-to-bigint": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "R001"
+        ],
+        "django-migration-linter": [
+          "ALTER_COLUMN"
+        ],
+        "squawk (all rules)": [
+          "changing-column-type",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "changing-column-type"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "remove-field": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "D001"
+        ],
+        "django-migration-linter": [
+          "DROP_COLUMN"
+        ],
+        "squawk (all rules)": [
+          "ban-drop-column",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "ban-drop-column"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "rename-field": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "C001"
+        ],
+        "django-migration-linter": [
+          "RENAME_COLUMN"
+        ],
+        "squawk (all rules)": [
+          "renaming-column",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "renaming-column"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "run-python-direct-import": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "P004"
+        ],
+        "django-migration-linter": [
+          "RUNPYTHON_MODEL_IMPORT"
+        ],
+        "squawk (all rules)": [],
+        "squawk (safety rules)": []
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "run-python-irreversible": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "P001"
+        ],
+        "django-migration-linter": [
+          "RUNPYTHON_REVERSIBLE"
+        ],
+        "squawk (all rules)": [],
+        "squawk (safety rules)": []
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "run-python-save-loop": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "P002"
+        ],
+        "django-migration-linter": [],
+        "squawk (all rules)": [],
+        "squawk (safety rules)": []
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "run-python-with-schema-change": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "P003"
+        ],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": []
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "run-sql-irreversible": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "S001"
+        ],
+        "django-migration-linter": [
+          "RUNSQL_REVERSIBLE"
+        ],
+        "squawk (all rules)": [
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": []
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "safe-batched-backfill": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [],
+        "squawk (all rules)": [],
+        "squawk (safety rules)": []
+      }
+    },
+    "safe-check-not-valid": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": []
+      }
+    },
+    "safe-concurrent-index": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": []
+      }
+    },
+    "safe-db-default": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "prefer-text-field",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": []
+      }
+    },
+    "safe-foreign-key-without-index": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "adding-foreign-key-constraint",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "adding-foreign-key-constraint"
+        ]
+      }
+    },
+    "safe-index-on-new-table": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "prefer-text-field",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": []
+      }
+    },
+    "safe-not-null-after-check": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [
+          "NOT_NULL"
+        ],
+        "squawk (all rules)": [
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": []
+      }
+    },
+    "safe-nullable-field": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [],
+        "squawk (all rules)": [
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": []
+      }
+    },
+    "safe-varchar-to-text": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [
+          "ALTER_COLUMN"
+        ],
+        "squawk (all rules)": [
+          "changing-column-type",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "changing-column-type"
+        ]
+      }
+    },
+    "safe-widen-varchar": {
+      "dangerous": false,
+      "fired": {
+        "migrev": [],
+        "django-migration-linter": [
+          "ALTER_COLUMN"
+        ],
+        "squawk (all rules)": [
+          "changing-column-type",
+          "prefer-text-field",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "changing-column-type"
+        ]
+      }
+    },
+    "set-not-null": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "L006"
+        ],
+        "django-migration-linter": [
+          "NOT_NULL"
+        ],
+        "squawk (all rules)": [
+          "adding-not-nullable-field",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "adding-not-nullable-field"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "set-not-null-with-default": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "L006"
+        ],
+        "django-migration-linter": [
+          "NOT_NULL"
+        ],
+        "squawk (all rules)": [
+          "adding-not-nullable-field",
+          "ban-drop-default",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "adding-not-nullable-field",
+          "ban-drop-default"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "shrink-varchar": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "D002"
+        ],
+        "django-migration-linter": [
+          "ALTER_COLUMN"
+        ],
+        "squawk (all rules)": [
+          "changing-column-type",
+          "prefer-text-field",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "changing-column-type"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "two-indexes-one-transaction": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "L001",
+          "L007"
+        ],
+        "django-migration-linter": [
+          "CREATE_INDEX"
+        ],
+        "squawk (all rules)": [
+          "require-concurrent-index-creation",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "require-concurrent-index-creation"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    },
+    "unique-field": {
+      "dangerous": true,
+      "fired": {
+        "migrev": [
+          "L004"
+        ],
+        "django-migration-linter": [
+          "ADD_UNIQUE"
+        ],
+        "squawk (all rules)": [
+          "disallowed-unique-constraint",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "squawk (safety rules)": [
+          "disallowed-unique-constraint"
+        ]
+      },
+      "advice": "no_answer",
+      "advice_problem": ""
+    }
+  },
+  "holdout": {
+    "dangerous": 10,
+    "safe": 5,
+    "tools": {
+      "migrev": {
+        "tp": 10,
+        "fp": 1,
+        "fn": 0,
+        "tn": 4,
+        "precision": 0.909,
+        "recall": 1.0,
+        "f1": 0.952,
+        "median_seconds": 0.59
+      },
+      "django-migration-linter": {
+        "tp": 8,
+        "fp": 2,
+        "fn": 2,
+        "tn": 3,
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "median_seconds": 0.43
+      },
+      "squawk (all rules)": {
+        "tp": 9,
+        "fp": 4,
+        "fn": 1,
+        "tn": 1,
+        "precision": 0.692,
+        "recall": 0.9,
+        "f1": 0.783,
+        "median_seconds": 0.43
+      },
+      "squawk (safety rules)": {
+        "tp": 8,
+        "fp": 2,
+        "fn": 2,
+        "tn": 3,
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "median_seconds": 0.43
+      }
+    },
+    "migrev_crashes": 1,
+    "migrev_exact_rule_ids": 12,
+    "advice": {
+      "ran": 0,
+      "failed": 0,
+      "rejected": 0,
+      "no_migration": 0,
+      "no_answer": 10,
+      "share_that_ran": null,
+      "mean_cost_usd": null,
+      "median_latency_s": null
+    }
+  }
+}

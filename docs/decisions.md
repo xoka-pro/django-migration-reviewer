@@ -52,3 +52,15 @@ the workflow itself. The report helps honest authors; it does not replace readin
 If `collect` fails, `review` still runs, replaces the old comment with "could not be analysed" and
 exits with 2. GitHub treats a skipped required check as passed, so `review` needs
 `if: ${{ !cancelled() }}`.
+
+## How the benchmark stays honest
+
+- The unit is one migration: dangerous or not. `bench/mapping.yaml` says which rules of the other
+  tools do not count, and why. Squawk is shown with all its default rules and without the ones
+  about style and session settings.
+- The holdout was written before the rules, by a separate model run, and is reported as totals
+  only. Its first run is kept in `results/holdout-first-run.json`: migrev crashed on one safe
+  migration (a many-to-many field has no column). The crash counts as a false alarm there. The
+  fix came afterwards, so later holdout numbers are no longer blind for that case.
+- Generated code is applied to a database with a few rows in every table, because a loop over an
+  empty table hides its mistakes. "Ran" means that it applied, not that it was the best advice.

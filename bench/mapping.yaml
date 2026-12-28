@@ -1,0 +1,27 @@
+# When does a tool say "this migration is dangerous"?
+# When at least one of its rules fires, except the rules listed here.
+#
+# migrev: any finding of level block or warn counts.
+# A tool that needs the output of sqlmigrate and does not get it, because Django refuses to
+# produce it, counts as having raised the alarm: the CI job is red either way.
+
+django-migration-linter:
+  not_counted:
+    RUNPYTHON_ARGS_NAMING_CONVENTION: naming style
+    RUNPYTHON_MODEL_VARIABLE_NAME: naming style
+
+# "squawk (all rules)" counts everything Squawk enables by default.
+# "squawk (safety rules)" leaves these out:
+squawk:
+  not_counted:
+    prefer-bigint-over-int: schema style
+    prefer-bigint-over-smallint: schema style
+    prefer-identity: schema style
+    prefer-text-field: schema style
+    prefer-timestamp-tz: schema style
+    ban-char-field: schema style
+    prefer-robust-stmts: asks for IF NOT EXISTS, which Django does not write
+    prefer-repack: suggests another tool
+    require-lock-timeout: about the session; Django sets it in the connection options
+    require-statement-timeout: about the session; Django sets it in the connection options
+    require-timeout-settings: about the session; Django sets it in the connection options
