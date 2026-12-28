@@ -1,0 +1,2 @@
+[tool.migrev]
+settings_module = "config.settings"
