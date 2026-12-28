@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "migrations_checked": 1,
+  "counts": {
+    "block": 1,
+    "warn": 0,
+    "info": 0
+  },
+  "errors": [
+    {
+      "path": "shop/migrations/0004_c.py",
+      "error": "ValueError: boom"
+    }
+  ],
+  "findings": [
+    {
+      "rule_id": "L001",
+      "severity": "block",
+      "migration": "shop.0002_a",
+      "operation_index": 0,
+      "path": "shop/migrations/0002_a.py",
+      "line": 1,
+      "title": "Index on shop_order is built without CONCURRENTLY",
+      "impact": "Every INSERT, UPDATE and DELETE on the table waits until the build ends.",
+      "lock": "SHARE",
+      "fix_template": "# In a migration of its own. If the index comes from db_index or a ForeignKey,\n# set db_index=False there and declare the index in Meta.indexes.\nfrom django.contrib.postgres.operations import AddIndexConcurrently\n\nclass Migration(migrations.Migration):\n    atomic = False\n    operations = [AddIndexConcurrently(model_name, index)]",
+      "docs": "https://www.postgresql.org/docs/17/sql-createindex.html",
+      "suppressed": null
+    }
+  ]
+}

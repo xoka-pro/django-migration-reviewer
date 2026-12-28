@@ -200,3 +200,24 @@ def test_edited_migration_is_not_new(demo):
     path.write_text(path.read_text() + "\n# edited\n")
     _, bundle = collect(repo, "HEAD")
     assert [m["is_new"] for m in bundle["migrations"]] == [False]
+
+
+def test_check_and_two_step_review_agree(demo, capsys):
+    repo, base = demo
+    common = ["--base", base, "--project-dir", str(repo)]
+    assert main(["check", *common, "--format", "json"]) == 1
+    one_step = json.loads(capsys.readouterr().out)
+    bundle = repo / "bundle.json"
+    assert main(["collect", *common, "--out", str(bundle)]) == 0
+    assert main(["review", "--bundle", str(bundle), "--format", "json"]) == 1
+    assert json.loads(capsys.readouterr().out) == one_step
+    rules = {(f["migration"].split("_")[0], f["rule_id"]) for f in one_step["findings"]}
+    assert rules == {
+        ("shop.0002", "C002"),
+        ("shop.0002", "L001"),
+        ("shop.0003", "L001"),
+        ("shop.0004", "R001"),
+        ("shop.0005", "P001"),
+        ("shop.0005", "P002"),
+        ("shop.0006", "S001"),
+    }

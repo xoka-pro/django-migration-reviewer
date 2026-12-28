@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "migrations_checked": 2,
+  "counts": {
+    "block": 1,
+    "warn": 2,
+    "info": 1
+  },
+  "errors": [],
+  "findings": [
+    {
+      "rule_id": "L001",
+      "severity": "block",
+      "migration": "shop.0002_a",
+      "operation_index": 0,
+      "path": "shop/migrations/0002_a.py",
+      "line": 1,
+      "title": "Index on shop_order is built without CONCURRENTLY",
+      "impact": "Every INSERT, UPDATE and DELETE on the table waits until the build ends.",
+      "lock": "SHARE",
+      "fix_template": "# In a migration of its own. If the index comes from db_index or a ForeignKey,\n# set db_index=False there and declare the index in Meta.indexes.\nfrom django.contrib.postgres.operations import AddIndexConcurrently\n\nclass Migration(migrations.Migration):\n    atomic = False\n    operations = [AddIndexConcurrently(model_name, index)]",
+      "docs": "https://www.postgresql.org/docs/17/sql-createindex.html",
+      "suppressed": null
+    },
+    {
+      "rule_id": "L005",
+      "severity": "warn",
+      "migration": "shop.0002_a",
+      "operation_index": 1,
+      "path": "shop/migrations/0002_a.py",
+      "line": 2,
+      "title": "CHECK on shop_order scans the table under an exclusive lock",
+      "impact": "Reads and writes wait until Postgres has checked every existing row.",
+      "lock": "ACCESS EXCLUSIVE",
+      "fix_template": "from django.contrib.postgres.operations import AddConstraintNotValid, ValidateConstraint\n\n# Migration 1:\nAddConstraintNotValid(model_name, constraint)\n# Migration 2, separate so that the lock from migration 1 is released first:\nValidateConstraint(model_name, constraint_name)",
+      "docs": "https://www.postgresql.org/docs/17/sql-altertable.html",
+      "suppressed": null
+    },
+    {
+      "rule_id": "unparsed",
+      "severity": "info",
+      "migration": "shop.0002_a",
+      "operation_index": 2,
+      "path": "shop/migrations/0002_a.py",
+      "line": 3,
+      "title": "Statement not analysed: TRUNCATE shop_order",
+      "impact": "No rule covers this statement, so its effect was not checked.",
+      "lock": null,
+      "fix_template": "# Review this statement by hand.",
+      "docs": "https://www.postgresql.org/docs/17/",
+      "suppressed": null
+    },
+    {
+      "rule_id": "L007",
+      "severity": "warn",
+      "migration": "shop.0002_a",
+      "operation_index": 1,
+      "path": "shop/migrations/0002_a.py",
+      "line": 2,
+      "title": "2 slow operations share one transaction",
+      "impact": "Locks are released only at commit, so the tables stay blocked for the sum of all these operations.",
+      "lock": null,
+      "fix_template": "# Put each of these operations in a migration of its own.",
+      "docs": "https://www.postgresql.org/docs/17/explicit-locking.html",
+      "suppressed": null
+    },
+    {
+      "rule_id": "L001",
+      "severity": "block",
+      "migration": "shop.0003_b",
+      "operation_index": 0,
+      "path": "shop/migrations/0003_b.py",
+      "line": 1,
+      "title": "Index on shop_order is built without CONCURRENTLY",
+      "impact": "Every INSERT, UPDATE and DELETE on the table waits until the build ends.",
+      "lock": "SHARE",
+      "fix_template": "# In a migration of its own. If the index comes from db_index or a ForeignKey,\n# set db_index=False there and declare the index in Meta.indexes.\nfrom django.contrib.postgres.operations import AddIndexConcurrently\n\nclass Migration(migrations.Migration):\n    atomic = False\n    operations = [AddIndexConcurrently(model_name, index)]",
+      "docs": "https://www.postgresql.org/docs/17/sql-createindex.html",
+      "suppressed": "ten rows"
+    }
+  ]
+}
