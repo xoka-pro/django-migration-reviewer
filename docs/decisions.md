@@ -34,4 +34,21 @@ the rules. The exit code depends on the rules alone.
 ## Recorded answers are keyed by model, prompt and schema
 
 `make demo` and the tests replay `tests/cassettes/`. `demo/bundle.json` is `migrev collect` run on
-`demo/` with migration 0001 as the base.
+the repository that `scripts/demo_repo.sh` makes from `demo/`.
+
+## The action caches nothing
+
+Both jobs of a pull request share one cache scope. Code from the pull request runs in `collect`
+and could put a changed package there, which `review` would then run next to the API key.
+
+## What the two jobs do not protect against
+
+The author of a pull request controls the bundle. They cannot reach the key or the token, but
+they can hide a finding: by writing a false bundle from code that `collect` imports, or by editing
+the workflow itself. The report helps honest authors; it does not replace reading the code.
+
+## A review that cannot run is red
+
+If `collect` fails, `review` still runs, replaces the old comment with "could not be analysed" and
+exits with 2. GitHub treats a skipped required check as passed, so `review` needs
+`if: ${{ !cancelled() }}`.

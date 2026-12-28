@@ -1,4 +1,4 @@
-.PHONY: setup check test-int demo cassettes
+.PHONY: setup check test-int lint-workflows demo cassettes
 
 setup:
 	uv sync
@@ -11,6 +11,13 @@ check:
 
 test-int:
 	uv run pytest -m integration
+
+ACTIONLINT = docker run --rm -v "$(CURDIR):/repo" -w /repo
+ACTIONLINT_IMAGE = rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+lint-workflows:
+	$(ACTIONLINT) $(ACTIONLINT_IMAGE) .github/workflows/ci.yml docs/workflow.yml
+	$(ACTIONLINT) --entrypoint shellcheck $(ACTIONLINT_IMAGE) scripts/collect.sh scripts/review.sh scripts/demo_repo.sh
 
 # Recorded answers: needs no key, no database and no network. Exit code 1 means findings.
 demo:

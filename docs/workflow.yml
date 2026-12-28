@@ -1,0 +1,52 @@
+# Copy to .github/workflows/migrations.yml and adapt the "collect" job to your project.
+name: Migrations
+on: pull_request
+
+permissions: {}
+
+concurrency:
+  group: migrations-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Imports the project, so it runs code from the pull request: no secrets here.
+  collect:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres: # stays empty; Django only needs a connection to produce SQL
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - uses: xoka-pro/django-migration-reviewer@main # pin a commit
+        with:
+          mode: collect
+          settings: config.settings
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+
+  # Holds the key and may comment, so it never checks out the pull request.
+  review:
+    needs: collect
+    # A failed "collect" must turn into a failed review, not a skipped one.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: xoka-pro/django-migration-reviewer@main # pin a commit
+        with:
+          mode: review
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }} # optional
