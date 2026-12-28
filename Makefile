@@ -1,4 +1,4 @@
-.PHONY: setup check test-int lint-workflows demo cassettes bench locks
+.PHONY: setup check test-int lint-workflows demo cassettes bench locks readme
 
 setup:
 	uv sync
@@ -7,6 +7,7 @@ check:
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run mypy
+	uv run python scripts/readme.py --check
 	uv run pytest --cov
 
 test-int:
@@ -37,3 +38,6 @@ bench:
 # Write pauses on 5 million rows: results/locks.json and docs/locks.svg. Takes several minutes.
 locks:
 	uv run --group bench python -m bench.locks
+
+readme:
+	uv run python scripts/readme.py
