@@ -1,0 +1,7 @@
+dangerous: false
+rule_ids: []
+why: >-
+  A many-to-many field adds no column to the product table. The unique constraint,
+  foreign keys and indexes in the SQL all belong to the join table created here, which
+  is empty, so there is nothing to scan.
+source: https://docs.djangoproject.com/en/6.1/ref/models/fields/#manytomanyfield

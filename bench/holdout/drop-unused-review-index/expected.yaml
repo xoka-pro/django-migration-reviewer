@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids: [L002]
+why: >-
+  DROP INDEX CONCURRENTLY cannot run inside a transaction block, and the migration is
+  still atomic, so the deploy stops with an error at this step.
+source: https://docs.djangoproject.com/en/6.1/ref/contrib/postgres/operations/#concurrent-index-operations
+apply_error: "cannot be executed inside a transaction"

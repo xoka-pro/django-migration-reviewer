@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids: [P002, P003]
+why: >-
+  The ACCESS EXCLUSIVE lock taken by ADD COLUMN is kept until the transaction ends, so
+  nobody can read or write customers while the loop sends one UPDATE per row. iterator()
+  only limits memory, not the length of the transaction.
+source: https://docs.djangoproject.com/en/6.1/ref/migration-operations/#runpython

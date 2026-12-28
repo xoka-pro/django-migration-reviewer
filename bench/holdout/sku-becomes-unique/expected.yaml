@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids: [L001, L004, L007]
+why: >-
+  Making the column unique adds a UNIQUE constraint and also an implicit
+  pattern-matching index; both are built without CONCURRENTLY in one transaction, so
+  product reads and writes stay blocked for the sum of the two builds.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

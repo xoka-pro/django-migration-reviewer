@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids: [P001, P004]
+why: >-
+  The function imports the current Coupon model instead of the historical one, so the
+  migration breaks on a fresh database once a later release adds a column to the model.
+  Without reverse_code it also cannot be rolled back.
+source: https://docs.djangoproject.com/en/6.1/topics/migrations/#historical-models

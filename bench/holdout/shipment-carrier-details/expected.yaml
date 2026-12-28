@@ -1,0 +1,8 @@
+dangerous: true
+rule_ids: [C002, L003]
+why: >-
+  Django fills carrier_note with an empty string and then drops the database default, so
+  inserts from pods on the old release violate NOT NULL. Turning db_constraint back on
+  adds a foreign key that is validated against every shipment while writes to both
+  tables are blocked.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

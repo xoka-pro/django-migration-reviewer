@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids: [C001, R001]
+why: >-
+  The new db_column renames the physical column, so pods on the previous release fail on
+  every query that names price. The larger scale also changes how numeric values are
+  stored, which rewrites the whole table under an ACCESS EXCLUSIVE lock.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

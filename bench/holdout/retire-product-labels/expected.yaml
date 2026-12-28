@@ -1,0 +1,8 @@
+dangerous: true
+rule_ids: [D001, D002]
+why: >-
+  Removing the many-to-many field drops its join table, which loses the data and breaks
+  pods that still read labels. Django converts summary with an explicit cast to
+  varchar(300), so Postgres silently cuts every longer value to 300 characters instead
+  of raising an error.
+source: https://www.postgresql.org/docs/17/datatype-character.html

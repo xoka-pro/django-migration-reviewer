@@ -1,8 +1,9 @@
 # Benchmark cases
 
 `cases/` holds 30 open cases (20 dangerous, 10 safe). `holdout/` holds 15 more
-(10 dangerous, 5 safe), written before the rules by a separate author who saw
-only the rule table. Do not open `holdout/` while working on rules.
+(10 dangerous, 5 safe), written before the rules by a separate LLM agent that
+saw the specification and this format, but neither the open cases nor any code.
+Do not open `holdout/` while working on rules.
 
 Each case is one migration under review (`migration.py`) on top of a base
 (`base.py`). `expected.yaml`:

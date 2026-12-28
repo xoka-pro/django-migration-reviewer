@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids: [L001, S001]
+why: >-
+  The partial unique index is built without CONCURRENTLY, so inserts and updates on
+  carts wait until the whole table has been scanned. The raw SQL has no reverse_sql,
+  which makes the migration irreversible.
+source: https://www.postgresql.org/docs/17/sql-createindex.html

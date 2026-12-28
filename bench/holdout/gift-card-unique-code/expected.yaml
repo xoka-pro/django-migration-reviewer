@@ -1,0 +1,7 @@
+dangerous: false
+rule_ids: []
+why: >-
+  The unique index is built concurrently outside a transaction, so writes continue. The
+  constraint then adopts the finished index, which needs only a very short lock and no
+  table scan.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

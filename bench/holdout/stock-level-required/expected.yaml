@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids: [L005, L006, L007]
+why: >-
+  Besides SET NOT NULL, the positive integer field brings a CHECK (quantity >= 0)
+  constraint. Each one scans the whole table, and the ACCESS EXCLUSIVE lock is held in
+  one transaction until both scans finish.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

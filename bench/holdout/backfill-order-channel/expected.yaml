@@ -1,0 +1,7 @@
+dangerous: false
+rule_ids: []
+why: >-
+  Rows are updated in batches of 1000 by primary key, and with atomic = False every
+  batch commits separately, so row locks are short. The step is reversible and does not
+  touch the schema.
+source: https://docs.djangoproject.com/en/6.1/howto/writing-migrations/#non-atomic-migrations

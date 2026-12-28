@@ -1,0 +1,7 @@
+dangerous: false
+rule_ids: []
+why: >-
+  The check is validated under a lock that allows reads and writes, and SET NOT NULL
+  then uses it as proof and skips the table scan. With atomic = False each step commits
+  on its own, so no strong lock is held for long.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

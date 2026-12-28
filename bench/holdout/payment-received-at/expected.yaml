@@ -1,0 +1,8 @@
+dangerous: false
+rule_ids: []
+why: >-
+  The default is STATEMENT_TIMESTAMP(), which is stable rather than volatile, so it is
+  evaluated once and the table is not rewritten; it also stays in the database, so old
+  pods can still insert. Raising numeric precision at the same scale only changes the
+  catalog.
+source: https://www.postgresql.org/docs/17/sql-altertable.html

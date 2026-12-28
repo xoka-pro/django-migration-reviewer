@@ -1,0 +1,7 @@
+dangerous: true
+rule_ids: [R002]
+why: >-
+  bigserial expands to a volatile nextval() default, so Postgres has to compute a value
+  for every existing invoice and rewrites the whole table under an ACCESS EXCLUSIVE
+  lock.
+source: https://www.postgresql.org/docs/17/sql-altertable.html
