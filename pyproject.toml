@@ -1,0 +1,64 @@
+[project]
+name = "migration-reviewer"
+version = "0.1.0"
+description = "Catches Django migrations that would lock or break production Postgres."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = ["pydantic>=2.14,<3"]
+
+[project.scripts]
+migrev = "migrev.cli:main"
+
+[dependency-groups]
+dev = [
+    "django>=6.1.4,<6.2",
+    "mypy>=2.5",
+    "psycopg[binary]>=3.3",
+    "pytest>=9.2",
+    "pytest-cov",
+    "pyyaml",
+    "ruff>=0.17",
+    "testcontainers>=4.16",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/migrev"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "ASYNC", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+"demo/**" = ["RUF012", "S"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+# Django ships no type information; its objects are Any at this boundary.
+module = "django.*"
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: needs Docker"]
+addopts = "-m 'not integration'"
+
+[tool.coverage.run]
+source = ["migrev"]
+# The worker only ever runs in a subprocess, against a live Postgres.
+# tests/integration covers it; line coverage cannot see it.
+omit = ["*/migrev/collect/_worker.py"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
